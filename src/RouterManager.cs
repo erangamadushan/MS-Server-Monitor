@@ -88,6 +88,9 @@ namespace MSServerMonitor
                             selfDev.Status = "Online";
                             selfDev.Source = "Local NIC";
                             selfDev.IsLocalHost = true;
+                            DataUsageSummary duSelf = DataUsageTracker.GetSummary();
+                            selfDev.DownloadBytes = duSelf.TodayDownBytes;
+                            selfDev.UploadBytes = duSelf.TodayUpBytes;
                             devices[ip] = selfDev;
                         }
                     }

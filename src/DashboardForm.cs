@@ -403,9 +403,9 @@ namespace MSServerMonitor
                 {
                     e.Graphics.DrawImage(brandLogo, new Rectangle(17, 14, 30, 30));
                 }
-                using (Font tf = new Font("Segoe UI Semibold", 11.5f))
+                using (Font tf = new Font("Segoe UI Bold", 12f))
                 using (SolidBrush tb = new SolidBrush(Theme.TextPrimary))
-                    e.Graphics.DrawString("MS Monitor", tf, tb, 58, 19);
+                    e.Graphics.DrawString("MONITOR", tf, tb, 58, 19);
             };
 
             // Bottom Host Card
@@ -884,6 +884,7 @@ namespace MSServerMonitor
             Panel hdr = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.Canvas };
             Label lblTitle = new Label
             {
+                UseMnemonic = false,
                 Text = "Router & Connected LAN Devices",
                 Font = new Font("Segoe UI Semibold", 14.5f),
                 ForeColor = Theme.TextPrimary,
@@ -1257,6 +1258,7 @@ namespace MSServerMonitor
             Panel hdr = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.Canvas };
             Label lblTitle = new Label
             {
+                UseMnemonic = false,
                 Text = "Data Usage & Bandwidth Tracker",
                 Font = new Font("Segoe UI Semibold", 14.5f),
                 ForeColor = Theme.TextPrimary,
