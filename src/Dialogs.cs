@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -646,6 +648,268 @@ namespace MSServerMonitor
             Result.EncryptedPassword = string.IsNullOrEmpty(_txtPass.Text) ? "" : ConfigManager.ProtectSecret(_txtPass.Text);
             this.DialogResult = DialogResult.OK;
             this.Close();
+        }
+    }
+
+    public class OpenPortsDialog : Form
+    {
+        private LanDevice _device;
+        private Label _lblStatus;
+        private ProgressBar _progress;
+        private DataGridView _grid;
+        private PillButton _btnCommon;
+        private PillButton _btnWellKnown;
+        private PillButton _btnFull;
+        private PillButton _btnStop;
+        private volatile bool _scanning;
+        private volatile bool _cancelled;
+
+        public bool PortsUpdated { get; private set; }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            WindowChromeHelper.ApplyDwmChrome(this);
+            WindowChromeHelper.UpdateRoundedRegion(this, 16);
+        }
+
+        public OpenPortsDialog(LanDevice device)
+        {
+            _device = device;
+            string hostLabel = (device.Hostname != null && device.Hostname != "-" && device.Hostname.Length > 0)
+                ? string.Format("{0} ({1})", device.IpAddress, device.Hostname)
+                : device.IpAddress;
+
+            this.Text = "Open Ports — " + hostLabel;
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.Size = new Size(640, 480);
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Theme.Canvas;
+            this.ForeColor = Theme.TextPrimary;
+            this.Font = new Font("Segoe UI", 9.5f);
+            this.DoubleBuffered = true;
+
+            this.Controls.Add(DialogChrome.CreateHeader(this, this.Text));
+            this.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 16))
+                using (Pen p = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawPath(p, gp);
+            };
+
+            _lblStatus = new Label
+            {
+                Text = string.Format("MAC: {0}  •  Vendor: {1}  •  {2} open common port(s) found",
+                    string.IsNullOrEmpty(device.MacAddress) ? "-" : device.MacAddress,
+                    string.IsNullOrEmpty(device.Vendor) ? "-" : device.Vendor,
+                    device.OpenPorts != null ? device.OpenPorts.Count : 0),
+                ForeColor = Theme.TextMuted,
+                Font = new Font("Segoe UI", 8.8f),
+                AutoSize = false
+            };
+            _lblStatus.SetBounds(18, 52, 604, 22);
+            this.Controls.Add(_lblStatus);
+
+            _btnCommon = new PillButton { Text = "Common (52)", CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI Semibold", 8.5f) };
+            _btnCommon.SetBounds(18, 80, 108, 30);
+            _btnCommon.Click += delegate { StartScan(0); };
+
+            _btnWellKnown = new PillButton { Text = "Scan 1 - 1024", CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.Cyan, Font = new Font("Segoe UI Semibold", 8.5f) };
+            _btnWellKnown.SetBounds(132, 80, 112, 30);
+            _btnWellKnown.Click += delegate { StartScan(1); };
+
+            _btnFull = new PillButton { Text = "Scan ALL (1-65535)", CornerRadius = 14, FillColor = Theme.AccentSoft, HoverColor = Color.FromArgb(70, 32, 16), BorderColor = Color.FromArgb(124, 45, 18), ForeColor = Theme.Accent, Font = new Font("Segoe UI Semibold", 8.5f) };
+            _btnFull.SetBounds(250, 80, 150, 30);
+            _btnFull.Click += delegate { StartScan(2); };
+
+            _btnStop = new PillButton { Text = "Stop", CornerRadius = 14, FillColor = Theme.RedBg, HoverColor = Color.FromArgb(70, 24, 30), BorderColor = Theme.Red, ForeColor = Theme.Red, Font = new Font("Segoe UI Semibold", 8.5f), Enabled = false };
+            _btnStop.SetBounds(408, 80, 68, 30);
+            _btnStop.Click += delegate { _cancelled = true; };
+
+            PillButton btnCopy = new PillButton { Text = "Copy All", CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI Semibold", 8.5f) };
+            btnCopy.SetBounds(538, 80, 84, 30);
+            btnCopy.Click += delegate
+            {
+                StringBuilder sb = new StringBuilder();
+                foreach (DataGridViewRow r in _grid.Rows)
+                {
+                    sb.AppendLine(string.Format("{0}:{1} ({2})", _device.IpAddress, r.Cells[0].Value, r.Cells[2].Value));
+                }
+                if (sb.Length > 0) try { Clipboard.SetText(sb.ToString()); } catch { }
+            };
+
+            this.Controls.AddRange(new Control[] { _btnCommon, _btnWellKnown, _btnFull, _btnStop, btnCopy });
+
+            _progress = new ProgressBar();
+            _progress.SetBounds(18, 118, 604, 8);
+            _progress.Style = ProgressBarStyle.Continuous;
+            _progress.Maximum = 100;
+            this.Controls.Add(_progress);
+
+            _grid = new DataGridView();
+            _grid.SetBounds(18, 134, 604, 286);
+            _grid.ReadOnly = true;
+            _grid.AllowUserToAddRows = false;
+            _grid.AllowUserToDeleteRows = false;
+            _grid.RowHeadersVisible = false;
+            _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            _grid.MultiSelect = false;
+            _grid.BorderStyle = BorderStyle.None;
+            _grid.BackgroundColor = Theme.Card;
+            _grid.GridColor = Theme.Border;
+            _grid.EnableHeadersVisualStyles = false;
+            _grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+            _grid.ColumnHeadersDefaultCellStyle.BackColor = Theme.CardAlt;
+            _grid.ColumnHeadersDefaultCellStyle.ForeColor = Theme.TextMuted;
+            _grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 8.5f);
+            _grid.ColumnHeadersHeight = 30;
+            _grid.DefaultCellStyle.BackColor = Theme.Card;
+            _grid.DefaultCellStyle.ForeColor = Theme.TextPrimary;
+            _grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(40, 249, 115, 22);
+            _grid.DefaultCellStyle.SelectionForeColor = Color.White;
+            _grid.RowTemplate.Height = 28;
+            _grid.Columns.Add("Port", "Port");
+            _grid.Columns.Add("Proto", "Protocol");
+            _grid.Columns.Add("Service", "Service / Application");
+            _grid.Columns.Add("Endpoint", "Address");
+            _grid.Columns["Port"].Width = 86;
+            _grid.Columns["Proto"].Width = 76;
+            _grid.Columns["Service"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _grid.Columns["Endpoint"].Width = 175;
+            _grid.CellDoubleClick += delegate
+            {
+                if (_grid.SelectedRows.Count == 0) return;
+                int p;
+                if (!int.TryParse(_grid.SelectedRows[0].Cells[0].Value.ToString(), out p)) return;
+                if (p == 80 || p == 81 || p == 3000 || p == 5000 || p == 8000 || p == 8080 || p == 8081 || p == 8888 || p == 9000 || p == 9090)
+                    try { Process.Start(string.Format("http://{0}:{1}", _device.IpAddress, p)); } catch { }
+                else if (p == 443 || p == 4443 || p == 8443)
+                    try { Process.Start(string.Format("https://{0}:{1}", _device.IpAddress, p)); } catch { }
+                else
+                    try { Clipboard.SetText(string.Format("{0}:{1}", _device.IpAddress, p)); } catch { }
+            };
+            this.Controls.Add(_grid);
+
+            Label tip = new Label
+            {
+                Text = "Double-click any web port to open in browser, or any other port to copy IP:Port.",
+                ForeColor = Theme.TextDim,
+                Font = new Font("Segoe UI", 8.2f)
+            };
+            tip.SetBounds(18, 434, 460, 22);
+            this.Controls.Add(tip);
+
+            PillButton btnClose = new PillButton { Text = "Close", CornerRadius = 15, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary };
+            btnClose.SetBounds(526, 428, 96, 34);
+            btnClose.Click += delegate { _cancelled = true; this.Close(); };
+            this.Controls.Add(btnClose);
+
+            this.FormClosing += delegate { _cancelled = true; };
+
+            PopulateGrid(device.OpenPorts);
+        }
+
+        private void PopulateGrid(List<int> ports)
+        {
+            _grid.SuspendLayout();
+            _grid.Rows.Clear();
+            if (ports != null)
+            {
+                foreach (int p in ports)
+                {
+                    _grid.Rows.Add(p.ToString(), "TCP", RouterManager.GetPortServiceName(p),
+                        string.Format("{0}:{1}", _device.IpAddress, p));
+                }
+            }
+            _grid.ResumeLayout();
+        }
+
+        private void StartScan(int mode)
+        {
+            if (_scanning) return;
+            _scanning = true;
+            _cancelled = false;
+            _btnCommon.Enabled = false;
+            _btnWellKnown.Enabled = false;
+            _btnFull.Enabled = false;
+            _btnStop.Enabled = true;
+            _progress.Value = 0;
+
+            HashSet<int> merged = new HashSet<int>(_device.OpenPorts ?? new List<int>());
+            Thread t = new Thread(delegate()
+            {
+                Stopwatch sw = Stopwatch.StartNew();
+                List<int> found;
+                if (mode == 0)
+                {
+                    found = RouterManager.ScanCommonPortsForIp(_device.IpAddress, 220, delegate { return _cancelled; });
+                    foreach (int p in found) merged.Add(p);
+                }
+                else
+                {
+                    int endPort = (mode == 1) ? 1024 : 65535;
+                    int timeout = (mode == 1) ? 140 : 95;
+                    DateTime lastUi = DateTime.MinValue;
+                    found = RouterManager.ScanTcpPortRange(_device.IpAddress, 1, endPort, timeout,
+                        delegate { return _cancelled; },
+                        delegate(int scanned, int total, int newPort)
+                        {
+                            if (newPort > 0) lock (merged) merged.Add(newPort);
+                            if ((DateTime.UtcNow - lastUi).TotalMilliseconds < 120 && newPort <= 0 && scanned < total) return;
+                            lastUi = DateTime.UtcNow;
+                            if (!this.IsHandleCreated || this.IsDisposed) return;
+                            try
+                            {
+                                List<int> snap;
+                                lock (merged) snap = new List<int>(merged);
+                                snap.Sort();
+                                this.BeginInvoke((MethodInvoker)delegate
+                                {
+                                    int pct = total > 0 ? Math.Min(100, (int)((scanned * 100L) / total)) : 0;
+                                    _progress.Value = pct;
+                                    _lblStatus.Text = string.Format("Scanning {0}... {1}/{2} ports ({3} open) • {4:0.0}s",
+                                        _device.IpAddress, Math.Min(scanned, total), total, snap.Count, sw.Elapsed.TotalSeconds);
+                                    if (snap.Count != _grid.Rows.Count) PopulateGrid(snap);
+                                });
+                            }
+                            catch { }
+                        });
+                    foreach (int p in found) lock (merged) merged.Add(p);
+                }
+
+                List<int> finalPorts;
+                lock (merged) finalPorts = new List<int>(merged);
+                finalPorts.Sort();
+
+                if (this.IsHandleCreated && !this.IsDisposed)
+                {
+                    try
+                    {
+                        this.BeginInvoke((MethodInvoker)delegate
+                        {
+                            _scanning = false;
+                            _btnCommon.Enabled = true;
+                            _btnWellKnown.Enabled = true;
+                            _btnFull.Enabled = true;
+                            _btnStop.Enabled = false;
+                            _progress.Value = _cancelled ? _progress.Value : 100;
+
+                            _device.OpenPorts = finalPorts;
+                            _device.OpenPortsSummary = RouterManager.FormatOpenPortsSummary(finalPorts);
+                            PortsUpdated = true;
+                            PopulateGrid(finalPorts);
+
+                            _lblStatus.Text = string.Format("{0}: {1} open TCP port(s) {2} in {3:0.0}s",
+                                _device.IpAddress, finalPorts.Count,
+                                _cancelled ? "(stopped)" : "found", sw.Elapsed.TotalSeconds);
+                        });
+                    }
+                    catch { }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
     }
 }

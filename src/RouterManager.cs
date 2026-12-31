@@ -98,12 +98,12 @@ namespace MSServerMonitor
             }
             catch { }
 
-            // 2. Parallel ARP + Ping sweep across /24 using 64 bounded worker threads (~1.5s total)
+            // 2. Parallel ARP + Ping sweep across /24 using 128 bounded worker threads
             if (!string.IsNullOrEmpty(prefix))
             {
                 object sync = new object();
                 int nextHost = 0;
-                int workerCount = 64;
+                int workerCount = 128;
                 Thread[] workers = new Thread[workerCount];
 
                 for (int w = 0; w < workerCount; w++)
@@ -123,12 +123,12 @@ namespace MSServerMonitor
                                 long rtt = -1;
                                 if (string.IsNullOrEmpty(mac))
                                 {
-                                    rtt = QuickPing(targetIp, 160);
+                                    rtt = QuickPing(targetIp, 100);
                                     if (rtt >= 0) mac = ArpResolve(targetIp);
                                 }
                                 else
                                 {
-                                    rtt = QuickPing(targetIp, 160);
+                                    rtt = QuickPing(targetIp, 100);
                                 }
 
                                 if (!string.IsNullOrEmpty(mac) || rtt >= 0 || string.Equals(targetIp, gatewayIp, StringComparison.OrdinalIgnoreCase))
@@ -200,6 +200,9 @@ namespace MSServerMonitor
                 }
                 if (string.IsNullOrWhiteSpace(d.Hostname)) d.Hostname = "-";
             }
+
+            // 5. Fast parallel common TCP port scan on every discovered IP
+            ScanDevicesCommonPorts(devices.Values, cfg);
 
             List<LanDevice> list = new List<LanDevice>(devices.Values);
             list.Sort(delegate(LanDevice a, LanDevice b)
@@ -278,7 +281,7 @@ namespace MSServerMonitor
             try
             {
                 IAsyncResult ar = Dns.BeginGetHostEntry(ip, null, null);
-                if (ar.AsyncWaitHandle.WaitOne(220, false))
+                if (ar.AsyncWaitHandle.WaitOne(140, false))
                 {
                     IPHostEntry he = Dns.EndGetHostEntry(ar);
                     if (he != null && !string.IsNullOrEmpty(he.HostName) && he.HostName != ip)
@@ -302,8 +305,8 @@ namespace MSServerMonitor
                 };
                 using (UdpClient udp = new UdpClient())
                 {
-                    udp.Client.ReceiveTimeout = 90;
-                    udp.Client.SendTimeout = 90;
+                    udp.Client.ReceiveTimeout = 60;
+                    udp.Client.SendTimeout = 60;
                     udp.Send(req, req.Length, ip, 137);
                     IPEndPoint ep = new IPEndPoint(IPAddress.Any, 0);
                     byte[] resp = udp.Receive(ref ep);
@@ -969,6 +972,342 @@ namespace MSServerMonitor
             char c2 = char.ToUpperInvariant(prefix[1]);
             if (c2 == '2' || c2 == '6' || c2 == 'A' || c2 == 'E') return "Private / Randomized MAC";
             return "-";
+        }
+
+        public delegate bool PortScanCancelCheck();
+        public delegate void PortScanProgressHandler(int scanned, int total, int newlyFoundPort);
+
+        public static readonly int[] CommonPorts = new int[] {
+            21, 22, 23, 25, 53, 80, 81, 88, 110, 111, 135, 139, 143, 161, 389,
+            443, 445, 465, 554, 587, 631, 636, 993, 995, 1433, 1521, 1723, 1883,
+            2049, 3000, 3306, 3389, 3390, 4443, 5000, 5060, 5357, 5432, 5800, 5900,
+            6379, 7000, 8000, 8080, 8081, 8291, 8443, 8888, 9000, 9090, 9100, 27017
+        };
+
+        private static void ScanDevicesCommonPorts(IEnumerable<LanDevice> targets, MonitorConfig cfg)
+        {
+            List<LanDevice> list = new List<LanDevice>();
+            foreach (LanDevice d in targets)
+            {
+                if (d != null && !string.IsNullOrEmpty(d.IpAddress)) list.Add(d);
+            }
+            if (list.Count == 0) return;
+
+            HashSet<int> portSet = new HashSet<int>(CommonPorts);
+            if (cfg != null && cfg.Services != null)
+            {
+                foreach (ServiceEntry se in cfg.Services)
+                {
+                    if (se != null && se.Port > 0 && se.Port <= 65535) portSet.Add(se.Port);
+                }
+            }
+            int[] ports = new int[portSet.Count];
+            portSet.CopyTo(ports);
+            Array.Sort(ports);
+
+            int idx = -1;
+            int workerCount = Math.Min(16, list.Count);
+            Thread[] workers = new Thread[workerCount];
+            for (int w = 0; w < workerCount; w++)
+            {
+                workers[w] = new Thread(delegate()
+                {
+                    while (true)
+                    {
+                        int i = Interlocked.Increment(ref idx);
+                        if (i >= list.Count) break;
+                        LanDevice dev = list[i];
+                        try
+                        {
+                            List<int> open = ScanPortListBatch(dev.IpAddress, ports, 170, null, null);
+                            dev.OpenPorts = open;
+                            dev.OpenPortsSummary = FormatOpenPortsSummary(open);
+                        }
+                        catch { }
+                    }
+                });
+                workers[w].IsBackground = true;
+                workers[w].Start();
+            }
+            for (int w = 0; w < workerCount; w++)
+            {
+                try { workers[w].Join(); } catch { }
+            }
+        }
+
+        public static List<int> ScanTcpPortRange(string ip, int startPort, int endPort, int timeoutMs,
+            PortScanCancelCheck isCancelled, PortScanProgressHandler onProgress)
+        {
+            List<int> allOpen = new List<int>();
+            IPAddress addr;
+            if (!IPAddress.TryParse((ip ?? "").Trim(), out addr)) return allOpen;
+
+            if (startPort < 1) startPort = 1;
+            if (endPort > 65535) endPort = 65535;
+            if (endPort < startPort) return allOpen;
+
+            int totalPorts = (endPort - startPort) + 1;
+            const int batchSize = 64;
+            int totalBatches = (totalPorts + batchSize - 1) / batchSize;
+            int nextBatch = -1;
+            int scannedCount = 0;
+            object sync = new object();
+
+            int workerCount = totalPorts <= 256 ? 2 : 12;
+            Thread[] workers = new Thread[workerCount];
+            for (int w = 0; w < workerCount; w++)
+            {
+                workers[w] = new Thread(delegate()
+                {
+                    while (true)
+                    {
+                        if (isCancelled != null && isCancelled()) break;
+                        int b = Interlocked.Increment(ref nextBatch);
+                        if (b >= totalBatches) break;
+
+                        int bStart = startPort + (b * batchSize);
+                        int bEnd = Math.Min(endPort, bStart + batchSize - 1);
+                        int count = (bEnd - bStart) + 1;
+                        int[] batchPorts = new int[count];
+                        for (int k = 0; k < count; k++) batchPorts[k] = bStart + k;
+
+                        List<int> found = ScanPortListBatch(ip, batchPorts, timeoutMs, isCancelled, delegate(int p)
+                        {
+                            lock (sync)
+                            {
+                                allOpen.Add(p);
+                            }
+                            if (onProgress != null) onProgress(Thread.VolatileRead(ref scannedCount), totalPorts, p);
+                        });
+
+                        int nowScanned = Interlocked.Add(ref scannedCount, count);
+                        if (onProgress != null) onProgress(nowScanned, totalPorts, -1);
+                    }
+                });
+                workers[w].IsBackground = true;
+                workers[w].Start();
+            }
+
+            for (int w = 0; w < workerCount; w++)
+            {
+                try { workers[w].Join(); } catch { }
+            }
+
+            allOpen.Sort();
+            return allOpen;
+        }
+
+        public static List<int> ScanCommonPortsForIp(string ip, int timeoutMs, PortScanCancelCheck isCancelled)
+        {
+            List<int> open = ScanPortListBatch(ip, CommonPorts, timeoutMs, isCancelled, null);
+            open.Sort();
+            return open;
+        }
+
+        private static List<int> ScanPortListBatch(string ip, int[] ports, int timeoutMs,
+            PortScanCancelCheck isCancelled, Action<int> onOpenPort)
+        {
+            List<int> openPorts = new List<int>();
+            IPAddress addr;
+            if (!IPAddress.TryParse((ip ?? "").Trim(), out addr) || ports == null || ports.Length == 0)
+                return openPorts;
+
+            const int chunkSize = 64;
+            for (int offset = 0; offset < ports.Length; offset += chunkSize)
+            {
+                if (isCancelled != null && isCancelled()) break;
+                int len = Math.Min(chunkSize, ports.Length - offset);
+                Dictionary<Socket, int> pending = new Dictionary<Socket, int>(len);
+
+                try
+                {
+                    for (int i = 0; i < len; i++)
+                    {
+                        int port = ports[offset + i];
+                        if (port <= 0 || port > 65535) continue;
+                        Socket sock = null;
+                        try
+                        {
+                            sock = new Socket(addr.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+                            sock.Blocking = false;
+                            try
+                            {
+                                sock.Connect(new IPEndPoint(addr, port));
+                                openPorts.Add(port);
+                                if (onOpenPort != null) onOpenPort(port);
+                                sock.Close();
+                            }
+                            catch (SocketException sex)
+                            {
+                                if (sex.SocketErrorCode == SocketError.WouldBlock ||
+                                    sex.SocketErrorCode == SocketError.InProgress)
+                                {
+                                    pending[sock] = port;
+                                }
+                                else
+                                {
+                                    sock.Close();
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            if (sock != null) try { sock.Close(); } catch { }
+                        }
+                    }
+
+                    Stopwatch sw = Stopwatch.StartNew();
+                    while (pending.Count > 0 && sw.ElapsedMilliseconds < timeoutMs)
+                    {
+                        if (isCancelled != null && isCancelled()) break;
+                        List<Socket> writeList = new List<Socket>(pending.Keys);
+                        List<Socket> errorList = new List<Socket>(pending.Keys);
+                        int remMs = Math.Max(1, timeoutMs - (int)sw.ElapsedMilliseconds);
+                        int waitMicros = Math.Min(remMs, 25) * 1000;
+                        try
+                        {
+                            Socket.Select(null, writeList, errorList, waitMicros);
+                        }
+                        catch { break; }
+
+                        for (int i = 0; i < writeList.Count; i++)
+                        {
+                            Socket s = writeList[i];
+                            int port;
+                            if (!pending.TryGetValue(s, out port)) continue;
+                            pending.Remove(s);
+                            try
+                            {
+                                object errObj = s.GetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Error);
+                                int err = (errObj is int) ? (int)errObj : 1;
+                                if (err == 0)
+                                {
+                                    openPorts.Add(port);
+                                    if (onOpenPort != null) onOpenPort(port);
+                                }
+                            }
+                            catch { }
+                            try { s.Close(); } catch { }
+                        }
+
+                        for (int i = 0; i < errorList.Count; i++)
+                        {
+                            Socket s = errorList[i];
+                            if (pending.ContainsKey(s))
+                            {
+                                pending.Remove(s);
+                                try { s.Close(); } catch { }
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    foreach (Socket s in pending.Keys)
+                    {
+                        try { s.Close(); } catch { }
+                    }
+                    pending.Clear();
+                }
+            }
+            return openPorts;
+        }
+
+        public static string FormatOpenPortsSummary(List<int> openPorts)
+        {
+            if (openPorts == null || openPorts.Count == 0) return "-";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < openPorts.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(openPorts[i]);
+            }
+            return sb.ToString();
+        }
+
+        public static string FormatOpenPortsTooltip(List<int> openPorts)
+        {
+            if (openPorts == null || openPorts.Count == 0) return "No common open ports detected (right-click to run 1-65535 full scan)";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < openPorts.Count; i++)
+            {
+                if (i > 0) sb.AppendLine();
+                int p = openPorts[i];
+                sb.Append(string.Format("Port {0}/TCP - {1}", p, GetPortServiceName(p)));
+            }
+            return sb.ToString();
+        }
+
+        public static string GetPortServiceName(int port)
+        {
+            switch (port)
+            {
+                case 20: return "FTP-Data";
+                case 21: return "FTP";
+                case 22: return "SSH";
+                case 23: return "Telnet";
+                case 25: return "SMTP";
+                case 53: return "DNS";
+                case 67:
+                case 68: return "DHCP";
+                case 69: return "TFTP";
+                case 80: return "HTTP";
+                case 81: return "HTTP-Alt";
+                case 88: return "Kerberos";
+                case 110: return "POP3";
+                case 111: return "RPCBind";
+                case 123: return "NTP";
+                case 135: return "MS-RPC";
+                case 137:
+                case 138:
+                case 139: return "NetBIOS";
+                case 143: return "IMAP";
+                case 161: return "SNMP";
+                case 389: return "LDAP";
+                case 443: return "HTTPS";
+                case 445: return "SMB / File Share";
+                case 465: return "SMTPS";
+                case 500: return "IKE / IPsec";
+                case 514: return "Syslog";
+                case 554: return "RTSP (Camera)";
+                case 587: return "SMTP Submission";
+                case 631: return "IPP (Printer)";
+                case 636: return "LDAPS";
+                case 993: return "IMAPS";
+                case 995: return "POP3S";
+                case 1433: return "MSSQL";
+                case 1521: return "Oracle DB";
+                case 1723: return "PPTP VPN";
+                case 1883: return "MQTT";
+                case 2049: return "NFS";
+                case 3000: return "Web / Grafana";
+                case 3268: return "AD Global Catalog";
+                case 3306: return "MySQL / MariaDB";
+                case 3389: return "RDP (Remote Desktop)";
+                case 3390: return "RDP-Alt";
+                case 4443: return "HTTPS-Alt";
+                case 5000: return "UPnP / Synology / Web";
+                case 5060: return "SIP (VoIP)";
+                case 5357: return "Windows WSD";
+                case 5432: return "PostgreSQL";
+                case 5800: return "VNC HTTP";
+                case 5900: return "VNC";
+                case 5985: return "WinRM HTTP";
+                case 5986: return "WinRM HTTPS";
+                case 6379: return "Redis";
+                case 7000: return "FRP / Control";
+                case 8000: return "HTTP-8000";
+                case 8080: return "HTTP-Proxy / Web";
+                case 8081: return "HTTP-8081";
+                case 8291: return "MikroTik Winbox";
+                case 8443: return "HTTPS-8443";
+                case 8888: return "Web UI";
+                case 9000: return "Portainer / FastCGI";
+                case 9090: return "Web Console";
+                case 9100: return "RAW Printer (JetDirect)";
+                case 27017: return "MongoDB";
+                default: return port < 1024 ? "System / Custom" : "Registered / Ephemeral";
+            }
         }
 
         private static Dictionary<string, string> BuildOuiTable()

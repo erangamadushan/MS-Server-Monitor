@@ -924,7 +924,7 @@ namespace MSServerMonitor
 
             _cmbRouters = new ComboBox
             {
-                Width = 185,
+                Width = 155,
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Theme.CardAlt,
                 ForeColor = Theme.TextPrimary,
@@ -934,13 +934,13 @@ namespace MSServerMonitor
             RefreshRouterCombo();
             _cmbRouters.SelectedIndexChanged += delegate { if (_activePage == "Router") TriggerLanScanAsync(); };
 
-            PillButton btnAddRouter = MakeTopBtn("+ Router", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 78);
+            PillButton btnAddRouter = MakeTopBtn("+ Router", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 72);
             btnAddRouter.Click += OnAddRouterClick;
-            PillButton btnEditRouter = MakeTopBtn("Edit", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 52);
+            PillButton btnEditRouter = MakeTopBtn("Edit", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 46);
             btnEditRouter.Click += OnEditRouterClick;
-            PillButton btnDelRouter = MakeTopBtn("Del", Theme.RedBg, Theme.Red, Theme.Red, 46);
+            PillButton btnDelRouter = MakeTopBtn("Del", Theme.RedBg, Theme.Red, Theme.Red, 42);
             btnDelRouter.Click += OnDeleteRouterClick;
-            PillButton btnPortal = MakeTopBtn("Portal", Theme.CardAlt, Theme.Border, Theme.Cyan, 62);
+            PillButton btnPortal = MakeTopBtn("Portal", Theme.CardAlt, Theme.Border, Theme.Cyan, 56);
             btnPortal.Click += OnOpenRouterPortalClick;
 
             leftFlow.Controls.AddRange(new Control[] { _cmbRouters, btnAddRouter, btnEditRouter, btnDelRouter, btnPortal });
@@ -953,20 +953,22 @@ namespace MSServerMonitor
                 BackColor = Theme.Card
             };
 
-            PillButton btnCopyMac = MakeTopBtn("Copy MAC", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 78);
+            PillButton btnCopyMac = MakeTopBtn("Copy MAC", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 72);
             btnCopyMac.Click += OnCopyDeviceMacClick;
-            PillButton btnRename = MakeTopBtn("Rename", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 72);
+            PillButton btnRename = MakeTopBtn("Rename", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 66);
             btnRename.Click += OnRenameDeviceClick;
-            PillButton btnWol = MakeTopBtn("Wake LAN", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 76);
+            PillButton btnWol = MakeTopBtn("Wake LAN", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 72);
             btnWol.Click += OnWakeOnLanClick;
-            _btnUnblockDev = MakeTopBtn("Unblock", Theme.GreenBg, Theme.Green, Theme.Green, 70);
+            PillButton btnPorts = MakeTopBtn("Ports", Theme.CardAlt, Theme.Border, Theme.Cyan, 58);
+            btnPorts.Click += OnInspectPortsClick;
+            _btnUnblockDev = MakeTopBtn("Unblock", Theme.GreenBg, Theme.Green, Theme.Green, 66);
             _btnUnblockDev.Click += OnUnblockDeviceClick;
-            _btnBlockDev = MakeTopBtn("Block", Theme.RedBg, Theme.Red, Theme.Red, 64);
+            _btnBlockDev = MakeTopBtn("Block", Theme.RedBg, Theme.Red, Theme.Red, 58);
             _btnBlockDev.Click += OnBlockDeviceClick;
-            _btnScanLan = MakeTopBtn("↻ Scan LAN", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 94);
+            _btnScanLan = MakeTopBtn("↻ Scan LAN", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 88);
             _btnScanLan.Click += delegate { TriggerLanScanAsync(); };
 
-            rightFlow.Controls.AddRange(new Control[] { btnCopyMac, btnRename, btnWol, _btnUnblockDev, _btnBlockDev, _btnScanLan });
+            rightFlow.Controls.AddRange(new Control[] { btnCopyMac, btnRename, btnWol, btnPorts, _btnUnblockDev, _btnBlockDev, _btnScanLan });
 
             barCard.Controls.Add(rightFlow);
             barCard.Controls.Add(leftFlow);
@@ -989,18 +991,22 @@ namespace MSServerMonitor
             _gridRouter.Columns.Add("UL", "Upload ↑");
             _gridRouter.Columns.Add("TotData", "Total Data");
             _gridRouter.Columns.Add("Ping", "Latency");
-            _gridRouter.Columns["Status"].Width = 76;
-            _gridRouter.Columns["IP"].Width = 108;
-            _gridRouter.Columns["MAC"].Width = 130;
-            _gridRouter.Columns["Hostname"].Width = 155;
-            _gridRouter.Columns["Vendor"].Width = 115;
-            _gridRouter.Columns["Conn"].Width = 130;
-            _gridRouter.Columns["DL"].Width = 78;
-            _gridRouter.Columns["UL"].Width = 78;
-            _gridRouter.Columns["TotData"].Width = 82;
-            _gridRouter.Columns["Ping"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _gridRouter.Columns.Add("OpenPorts", "Open Ports");
+            _gridRouter.Columns["Status"].Width = 64;
+            _gridRouter.Columns["IP"].Width = 102;
+            _gridRouter.Columns["MAC"].Width = 120;
+            _gridRouter.Columns["Hostname"].Width = 128;
+            _gridRouter.Columns["Vendor"].Width = 96;
+            _gridRouter.Columns["Conn"].Width = 108;
+            _gridRouter.Columns["DL"].Width = 68;
+            _gridRouter.Columns["UL"].Width = 68;
+            _gridRouter.Columns["TotData"].Width = 74;
+            _gridRouter.Columns["Ping"].Width = 58;
+            _gridRouter.Columns["OpenPorts"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _gridRouter.Columns["OpenPorts"].MinimumWidth = 110;
 
             ContextMenuStrip rctx = new ContextMenuStrip();
+            rctx.Items.Add("Inspect / Scan All Ports (1-65535)", null, OnInspectPortsClick);
             rctx.Items.Add("Rename Device", null, OnRenameDeviceClick);
             rctx.Items.Add("Block / Remove Device", null, OnBlockDeviceClick);
             rctx.Items.Add("Unblock Device", null, OnUnblockDeviceClick);
@@ -1098,15 +1104,17 @@ namespace MSServerMonitor
             _gridRouter.Rows.Clear();
             foreach (LanDevice d in _lanDevices)
             {
-                if (!MatchesSearch(d.IpAddress, d.MacAddress, d.Hostname, d.Vendor, d.ConnectionType)) continue;
+                if (!MatchesSearch(d.IpAddress, d.MacAddress, d.Hostname, d.Vendor, d.ConnectionType, d.OpenPortsSummary)) continue;
                 bool hasBytes = d.DownloadBytes > 0 || d.UploadBytes > 0;
                 string dlStr = hasBytes ? DataUsageTracker.FormatBytes(d.DownloadBytes) : "-";
                 string ulStr = hasBytes ? DataUsageTracker.FormatBytes(d.UploadBytes) : "-";
                 string totStr = hasBytes ? DataUsageTracker.FormatBytes(d.DownloadBytes + d.UploadBytes) : "-";
+                string portsStr = string.IsNullOrEmpty(d.OpenPortsSummary) ? "-" : d.OpenPortsSummary;
                 int idx = _gridRouter.Rows.Add(
                     d.IsBlocked ? "Blocked" : "Online",
                     d.IpAddress, d.MacAddress, d.Hostname, d.Vendor, d.ConnectionType,
-                    dlStr, ulStr, totStr, d.LatencyMs);
+                    dlStr, ulStr, totStr, d.LatencyMs, portsStr);
+                _gridRouter.Rows[idx].Cells["OpenPorts"].ToolTipText = RouterManager.FormatOpenPortsTooltip(d.OpenPorts);
                 _gridRouter.Rows[idx].Tag = d;
             }
             _gridRouter.ResumeLayout();
@@ -1297,6 +1305,21 @@ namespace MSServerMonitor
                     d.Hostname = string.IsNullOrEmpty(val) ? "-" : val;
                     RenderRouterGrid();
                 }
+            }
+        }
+
+        private void OnInspectPortsClick(object sender, EventArgs e)
+        {
+            LanDevice d = GetSelectedLanDevice();
+            if (d == null)
+            {
+                MessageBox.Show(this, "Select a device from the list first.", "Open Ports", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            using (OpenPortsDialog dlg = new OpenPortsDialog(d))
+            {
+                dlg.ShowDialog(this);
+                if (dlg.PortsUpdated) RenderRouterGrid();
             }
         }
 

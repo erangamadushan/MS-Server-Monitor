@@ -65,9 +65,9 @@ namespace MSServerMonitor
                 Console.WriteLine(string.Format("LAN SCAN: {0} ({1}) -> {2} device(s)", rp.Name, rp.GatewayIp, devs.Count));
                 foreach (LanDevice d in devs)
                 {
-                    Console.WriteLine(string.Format("  [{0,-7}] {1,-15} | {2,-17} | {3,-22} | {4,-16} | DL:{5} UL:{6}",
+                    Console.WriteLine(string.Format("  [{0,-7}] {1,-15} | {2,-17} | {3,-22} | {4,-16} | Ports: {5}",
                         d.Status, d.IpAddress, d.MacAddress, d.Hostname, d.ConnectionType,
-                        DataUsageTracker.FormatBytes(d.DownloadBytes), DataUsageTracker.FormatBytes(d.UploadBytes)));
+                        string.IsNullOrEmpty(d.OpenPortsSummary) ? "-" : d.OpenPortsSummary));
                 }
                 return 0;
             }
