@@ -523,4 +523,126 @@ namespace MSServerMonitor
             return p;
         }
     }
+
+    public class RouterEditDialog : Form
+    {
+        public RouterProfile Result { get; private set; }
+
+        private TextBox _txtName;
+        private TextBox _txtGateway;
+        private TextBox _txtPortal;
+        private ComboBox _cmbType;
+        private TextBox _txtSubnet;
+        private TextBox _txtUser;
+        private TextBox _txtPass;
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            WindowChromeHelper.ApplyDwmChrome(this);
+            WindowChromeHelper.UpdateRoundedRegion(this, 16);
+        }
+
+        public RouterEditDialog(RouterProfile existing)
+        {
+            RouterProfile src = existing != null ? existing.Clone() : new RouterProfile();
+            Result = src;
+
+            this.Text = existing != null ? "Edit Router" : "Add Router";
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.Size = new Size(496, 430);
+            this.MaximizeBox = false;
+            this.MinimizeBox = false;
+            this.StartPosition = FormStartPosition.CenterParent;
+            this.BackColor = Theme.Canvas;
+            this.ForeColor = Theme.TextPrimary;
+            this.Font = new Font("Segoe UI", 9.5f);
+            this.DoubleBuffered = true;
+
+            this.Controls.Add(DialogChrome.CreateHeader(this, this.Text));
+            this.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 16))
+                using (Pen p = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawPath(p, gp);
+            };
+
+            int y = 58;
+            _txtName = AddRow("Router Name:", src.Name, false, ref y);
+            _txtGateway = AddRow("Router / Gateway IP:", src.GatewayIp, false, ref y);
+            _txtPortal = AddRow("Web Portal URL:", string.IsNullOrEmpty(src.PortalUrl) ? "http://192.168.1.1" : src.PortalUrl, false, ref y);
+
+            Label lt = new Label { Text = "Adapter / Type:", ForeColor = Theme.TextMuted };
+            lt.SetBounds(18, y + 2, 155, 22);
+            _cmbType = new ComboBox();
+            _cmbType.SetBounds(180, y - 2, 290, 26);
+            _cmbType.DropDownStyle = ComboBoxStyle.DropDownList;
+            _cmbType.Items.AddRange(new string[] { "Universal", "MikroTik", "Huawei", "WebPortal" });
+            _cmbType.Text = string.IsNullOrEmpty(src.RouterType) ? "Universal" : src.RouterType;
+            if (_cmbType.SelectedIndex < 0) _cmbType.SelectedIndex = 0;
+            _cmbType.BackColor = Theme.CardAlt;
+            _cmbType.ForeColor = Theme.TextPrimary;
+            this.Controls.Add(lt);
+            this.Controls.Add(_cmbType);
+            y += 36;
+
+            _txtSubnet = AddRow("Subnet (optional):", src.SubnetCidr, false, ref y);
+            _txtUser = AddRow("API Username:", src.Username, false, ref y);
+            _txtPass = AddRow("API Password:", ConfigManager.UnprotectSecret(src.EncryptedPassword), true, ref y);
+
+            Label hint = new Label();
+            hint.Text = "Universal & WebPortal scan LAN ARP/DNS/NetBIOS automatically (no password needed).";
+            hint.ForeColor = Theme.TextDim;
+            hint.Font = new Font("Segoe UI", 8.2f);
+            hint.SetBounds(18, y, 456, 20);
+            this.Controls.Add(hint);
+            y += 32;
+
+            PillButton btnSave = new PillButton { Text = "Save", CornerRadius = 15, FillColor = Theme.Accent, HoverColor = ControlPaint.Light(Theme.Accent, 0.08f), BorderColor = Theme.Border, ForeColor = Color.White };
+            btnSave.SetBounds(268, y, 96, 34);
+            btnSave.Click += OnSave;
+
+            PillButton btnCancel = new PillButton { Text = "Cancel", CornerRadius = 15, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary };
+            btnCancel.SetBounds(372, y, 96, 34);
+            btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
+
+            this.Controls.Add(btnSave);
+            this.Controls.Add(btnCancel);
+        }
+
+        private TextBox AddRow(string label, string val, bool isPassword, ref int y)
+        {
+            Label l = new Label { Text = label, ForeColor = Theme.TextMuted };
+            l.SetBounds(18, y + 2, 155, 22);
+            TextBox tb = new TextBox();
+            tb.SetBounds(180, y - 2, 290, 26);
+            tb.Text = val ?? "";
+            tb.BackColor = Theme.CardAlt;
+            tb.ForeColor = Theme.TextPrimary;
+            if (isPassword) tb.UseSystemPasswordChar = true;
+            this.Controls.Add(l);
+            this.Controls.Add(tb);
+            y += 36;
+            return tb;
+        }
+
+        private void OnSave(object sender, EventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(_txtGateway.Text))
+            {
+                MessageBox.Show("Gateway IP is required.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            Result.Name = string.IsNullOrWhiteSpace(_txtName.Text) ? ("Router (" + _txtGateway.Text.Trim() + ")") : _txtName.Text.Trim();
+            Result.GatewayIp = _txtGateway.Text.Trim();
+            Result.PortalUrl = string.IsNullOrWhiteSpace(_txtPortal.Text) ? ("http://" + Result.GatewayIp) : _txtPortal.Text.Trim();
+            Result.RouterType = _cmbType.Text;
+            Result.SubnetCidr = _txtSubnet.Text.Trim();
+            Result.Username = _txtUser.Text.Trim();
+            Result.EncryptedPassword = string.IsNullOrEmpty(_txtPass.Text) ? "" : ConfigManager.ProtectSecret(_txtPass.Text);
+            this.DialogResult = DialogResult.OK;
+            this.Close();
+        }
+    }
 }

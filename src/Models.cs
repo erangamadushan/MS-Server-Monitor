@@ -6,7 +6,7 @@ namespace MSServerMonitor
 {
     public static class AppInfo
     {
-        public const string Version = "2.3.2";
+        public const string Version = "2.4.0";
         public const string RepoSlug = "erangamadushan/MS-Server-Monitor";
     }
 
@@ -82,6 +82,8 @@ namespace MSServerMonitor
         public int CertCritDays { get; set; }
         public List<string> IgnoredAutoServices { get; set; }
         public List<ServiceEntry> Services { get; set; }
+        public List<RouterProfile> Routers { get; set; }
+        public List<string> LocalBlockedIps { get; set; }
 
         public MonitorConfig()
         {
@@ -104,7 +106,62 @@ namespace MSServerMonitor
                 "WpnUserService", "cbdhsvc", "wisvc", "dmwappushservice", "diagnosticshub.standardcollector.service"
             };
             Services = new List<ServiceEntry>();
+            Routers = new List<RouterProfile>();
+            LocalBlockedIps = new List<string>();
         }
+    }
+
+    public class RouterProfile
+    {
+        public string Id { get; set; }
+        public string Name { get; set; }
+        public string GatewayIp { get; set; }
+        public string PortalUrl { get; set; }
+        public string RouterType { get; set; } // Universal, MikroTik, Huawei, WebPortal
+        public string Username { get; set; }
+        public string EncryptedPassword { get; set; }
+        public string SubnetCidr { get; set; } // Optional e.g. 192.168.1.0/24
+
+        public RouterProfile()
+        {
+            Id = Guid.NewGuid().ToString("N").Substring(0, 8);
+            Name = "Default Router";
+            RouterType = "Universal";
+            Username = "admin";
+            EncryptedPassword = "";
+            SubnetCidr = "";
+        }
+
+        public RouterProfile Clone()
+        {
+            return new RouterProfile
+            {
+                Id = this.Id,
+                Name = this.Name,
+                GatewayIp = this.GatewayIp,
+                PortalUrl = this.PortalUrl,
+                RouterType = this.RouterType,
+                Username = this.Username,
+                EncryptedPassword = this.EncryptedPassword,
+                SubnetCidr = this.SubnetCidr
+            };
+        }
+    }
+
+    public class LanDevice
+    {
+        public string IpAddress { get; set; }
+        public string MacAddress { get; set; }
+        public string Hostname { get; set; }
+        public string Vendor { get; set; }
+        public string ConnectionType { get; set; } // Gateway, This Host, LAN / Ethernet, Wi-Fi
+        public string LatencyMs { get; set; }
+        public string Status { get; set; } // Online, Blocked, Offline
+        public string Source { get; set; } // ARP, Router API, DHCP
+        public bool IsBlocked { get; set; }
+        public bool IsGateway { get; set; }
+        public bool IsLocalHost { get; set; }
+        public string RouterRuleId { get; set; }
     }
 
     public class TrackedResult

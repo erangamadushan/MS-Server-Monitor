@@ -35,6 +35,7 @@ namespace MSServerMonitor
         private NavButton _navDashboard;
         private NavButton _navServices;
         private NavButton _navInfra;
+        private NavButton _navRouter;
         private NavButton _navAlerts;
         private NavButton _navLogs;
         private NavButton _navPerf;
@@ -69,12 +70,23 @@ namespace MSServerMonitor
         private Panel _contentHost;
         private Panel _pageDashboard;
         private Panel _pageSingleGrid;
+        private Panel _pageRouter;
         private Label _lblPageTitle;
         private FlowLayoutPanel _pageToolbar;
         private PillButton _btnGridAdd;
         private PillButton _btnGridEdit;
         private PillButton _btnGridDelete;
         private PillButton _btnGridRenew;
+
+        // Router page controls
+        private ComboBox _cmbRouters;
+        private DataGridView _gridRouter;
+        private Label _lblRouterStatus;
+        private PillButton _btnScanLan;
+        private PillButton _btnBlockDev;
+        private PillButton _btnUnblockDev;
+        private List<LanDevice> _lanDevices = new List<LanDevice>();
+        private bool _isScanningLan;
 
         private DataGridView _gridSummary;
         private DataGridView _gridDetail;
@@ -201,6 +213,8 @@ namespace MSServerMonitor
 
             _pageDashboard = BuildDashboardPage();
             _pageSingleGrid = BuildDetailPage();
+            _pageRouter = BuildRouterPage();
+            _contentHost.Controls.Add(_pageRouter);
             _contentHost.Controls.Add(_pageSingleGrid);
             _contentHost.Controls.Add(_pageDashboard);
 
@@ -440,23 +454,26 @@ namespace MSServerMonitor
             _navDashboard = MakeNav("Dashboard", "⌂", 32);
             _navServices = MakeNav("Services & Checks", "◫", 70);
             _navInfra = MakeNav("Infrastructure", "▤", 108);
-            _navAlerts = MakeNav("Alerts & Incidents", "⚠", 146);
-            _navLogs = MakeNav("Logs & Activity", "≡", 184);
-            _navPerf = MakeNav("Performance", "📈", 222);
+            _navRouter = MakeNav("Router & Devices", "⇄", 146);
+            _navAlerts = MakeNav("Alerts & Incidents", "⚠", 184);
+            _navLogs = MakeNav("Logs & Activity", "≡", 222);
+            _navPerf = MakeNav("Performance", "📈", 260);
 
             _navDashboard.Click += delegate { SwitchPage("Dashboard"); };
             _navServices.Click += delegate { SwitchPage("Services"); };
             _navInfra.Click += delegate { SwitchPage("Infra"); };
+            _navRouter.Click += delegate { SwitchPage("Router"); };
             _navAlerts.Click += delegate { SwitchPage("Alerts"); };
             _navLogs.Click += delegate { SwitchPage("Logs"); };
             _navPerf.Click += delegate { SwitchPage("Perf"); };
 
-            _navButtons.AddRange(new NavButton[] { _navDashboard, _navServices, _navInfra, _navAlerts, _navLogs, _navPerf });
+            _navButtons.AddRange(new NavButton[] { _navDashboard, _navServices, _navInfra, _navRouter, _navAlerts, _navLogs, _navPerf });
 
             navWrap.Controls.Add(lblMain);
             navWrap.Controls.Add(_navDashboard);
             navWrap.Controls.Add(_navServices);
             navWrap.Controls.Add(_navInfra);
+            navWrap.Controls.Add(_navRouter);
             navWrap.Controls.Add(_navAlerts);
             navWrap.Controls.Add(_navLogs);
             navWrap.Controls.Add(_navPerf);
@@ -830,12 +847,375 @@ namespace MSServerMonitor
             return p;
         }
 
+        private Panel BuildRouterPage()
+        {
+            RouterManager.EnsureDefaultRouters(_cfg, _configPath);
+
+            Panel p = new Panel();
+            p.Dock = DockStyle.Fill;
+            p.BackColor = Theme.Canvas;
+
+            // Header row
+            Panel hdr = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.Canvas };
+            Label lblTitle = new Label
+            {
+                Text = "Router & Connected LAN Devices",
+                Font = new Font("Segoe UI Semibold", 14.5f),
+                ForeColor = Theme.TextPrimary,
+                AutoSize = true,
+                Location = new Point(0, 8)
+            };
+            _lblRouterStatus = new Label
+            {
+                Text = "Select a router and click Scan LAN to view connected devices",
+                Font = new Font("Segoe UI", 8.8f),
+                ForeColor = Theme.TextMuted,
+                AutoSize = true,
+                Location = new Point(2, 33)
+            };
+            hdr.Controls.Add(lblTitle);
+            hdr.Controls.Add(_lblRouterStatus);
+
+            // Router + Device Action Card
+            RoundedCard barCard = new RoundedCard
+            {
+                Dock = DockStyle.Top,
+                Height = 56,
+                Padding = new Padding(12, 10, 12, 10),
+                Margin = new Padding(0, 6, 0, 10)
+            };
+
+            FlowLayoutPanel leftFlow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Left,
+                Width = 540,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+                BackColor = Theme.Card
+            };
+
+            _cmbRouters = new ComboBox
+            {
+                Width = 215,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                BackColor = Theme.CardAlt,
+                ForeColor = Theme.TextPrimary,
+                Font = new Font("Segoe UI", 9f),
+                Margin = new Padding(0, 4, 8, 0)
+            };
+            RefreshRouterCombo();
+            _cmbRouters.SelectedIndexChanged += delegate { if (_activePage == "Router") TriggerLanScanAsync(); };
+
+            PillButton btnAddRouter = MakeTopBtn("+ Router", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 82);
+            btnAddRouter.Click += OnAddRouterClick;
+            PillButton btnEditRouter = MakeTopBtn("Edit", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 58);
+            btnEditRouter.Click += OnEditRouterClick;
+            PillButton btnDelRouter = MakeTopBtn("Del", Theme.RedBg, Theme.Red, Theme.Red, 50);
+            btnDelRouter.Click += OnDeleteRouterClick;
+            PillButton btnPortal = MakeTopBtn("Portal", Theme.CardAlt, Theme.Border, Theme.Cyan, 68);
+            btnPortal.Click += OnOpenRouterPortalClick;
+
+            leftFlow.Controls.AddRange(new Control[] { _cmbRouters, btnAddRouter, btnEditRouter, btnDelRouter, btnPortal });
+
+            FlowLayoutPanel rightFlow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                Width = 480,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                BackColor = Theme.Card
+            };
+
+            PillButton btnCopyMac = MakeTopBtn("Copy MAC", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 86);
+            btnCopyMac.Click += OnCopyDeviceMacClick;
+            PillButton btnWol = MakeTopBtn("Wake LAN", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 84);
+            btnWol.Click += OnWakeOnLanClick;
+            _btnUnblockDev = MakeTopBtn("Unblock", Theme.GreenBg, Theme.Green, Theme.Green, 78);
+            _btnUnblockDev.Click += OnUnblockDeviceClick;
+            _btnBlockDev = MakeTopBtn("Block / Remove", Theme.RedBg, Theme.Red, Theme.Red, 118);
+            _btnBlockDev.Click += OnBlockDeviceClick;
+            _btnScanLan = MakeTopBtn("↻ Scan LAN", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 96);
+            _btnScanLan.Click += delegate { TriggerLanScanAsync(); };
+
+            rightFlow.Controls.AddRange(new Control[] { btnCopyMac, btnWol, _btnUnblockDev, _btnBlockDev, _btnScanLan });
+
+            barCard.Controls.Add(leftFlow);
+            barCard.Controls.Add(rightFlow);
+
+            // Devices Grid Card
+            RoundedCard gridCard = new RoundedCard
+            {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(14, 12, 14, 12)
+            };
+
+            _gridRouter = CreateModernGrid();
+            _gridRouter.Columns.Add("Status", "Status");
+            _gridRouter.Columns.Add("IP", "IP Address");
+            _gridRouter.Columns.Add("MAC", "MAC Address");
+            _gridRouter.Columns.Add("Hostname", "Device / Hostname");
+            _gridRouter.Columns.Add("Vendor", "Vendor / Manufacturer");
+            _gridRouter.Columns.Add("Conn", "Connection");
+            _gridRouter.Columns.Add("Ping", "Latency");
+            _gridRouter.Columns.Add("Source", "Source");
+            _gridRouter.Columns["Status"].Width = 90;
+            _gridRouter.Columns["IP"].Width = 130;
+            _gridRouter.Columns["MAC"].Width = 148;
+            _gridRouter.Columns["Hostname"].Width = 190;
+            _gridRouter.Columns["Vendor"].Width = 165;
+            _gridRouter.Columns["Conn"].Width = 135;
+            _gridRouter.Columns["Ping"].Width = 80;
+            _gridRouter.Columns["Source"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+
+            ContextMenuStrip rctx = new ContextMenuStrip();
+            rctx.Items.Add("Block / Remove Device", null, OnBlockDeviceClick);
+            rctx.Items.Add("Unblock Device", null, OnUnblockDeviceClick);
+            rctx.Items.Add("Open Router Portal (Copy MAC)", null, OnOpenPortalWithMacClick);
+            rctx.Items.Add(new ToolStripSeparator());
+            rctx.Items.Add("Send Wake-on-LAN", null, OnWakeOnLanClick);
+            rctx.Items.Add("Copy MAC Address", null, OnCopyDeviceMacClick);
+            rctx.Items.Add("Copy IP Address", null, OnCopyDeviceIpClick);
+            _gridRouter.ContextMenuStrip = rctx;
+
+            gridCard.Controls.Add(_gridRouter);
+
+            Panel spacer = new Panel { Dock = DockStyle.Top, Height = 10, BackColor = Theme.Canvas };
+            p.Controls.Add(gridCard);
+            p.Controls.Add(spacer);
+            p.Controls.Add(barCard);
+            p.Controls.Add(hdr);
+            return p;
+        }
+
+        private void RefreshRouterCombo()
+        {
+            if (_cmbRouters == null) return;
+            int prev = _cmbRouters.SelectedIndex;
+            _cmbRouters.Items.Clear();
+            foreach (RouterProfile rp in _cfg.Routers)
+            {
+                _cmbRouters.Items.Add(string.Format("{0} ({1})", rp.Name, rp.GatewayIp));
+            }
+            if (_cmbRouters.Items.Count > 0)
+                _cmbRouters.SelectedIndex = (prev >= 0 && prev < _cmbRouters.Items.Count) ? prev : 0;
+        }
+
+        private RouterProfile GetSelectedRouter()
+        {
+            if (_cmbRouters == null || _cmbRouters.SelectedIndex < 0 || _cmbRouters.SelectedIndex >= _cfg.Routers.Count)
+                return null;
+            return _cfg.Routers[_cmbRouters.SelectedIndex];
+        }
+
+        private void TriggerLanScanAsync()
+        {
+            if (_isScanningLan) return;
+            RouterProfile router = GetSelectedRouter();
+            if (router == null)
+            {
+                MessageBox.Show(this, "Add a router first (+ Router).", "Router Scanner", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            _isScanningLan = true;
+            _btnScanLan.Enabled = false;
+            _lblRouterStatus.Text = string.Format("Scanning {0} ({1}) subnet...", router.Name, router.GatewayIp);
+
+            Thread t = new Thread(delegate()
+            {
+                List<LanDevice> devs = RouterManager.ScanRouterNetwork(router, _cfg);
+                if (this.IsHandleCreated && !this.IsDisposed)
+                {
+                    try
+                    {
+                        this.BeginInvoke((MethodInvoker)delegate
+                        {
+                            _lanDevices = devs;
+                            _isScanningLan = false;
+                            _btnScanLan.Enabled = true;
+                            int blockedCount = 0;
+                            foreach (LanDevice ld in devs) if (ld.IsBlocked) blockedCount++;
+                            _lblRouterStatus.Text = string.Format("{0} ({1})  •  {2} device(s) online  •  {3} blocked  •  Scanned {4}",
+                                router.Name, router.GatewayIp, devs.Count, blockedCount, DateTime.Now.ToString("HH:mm:ss"));
+                            _navRouter.BadgeCount = devs.Count;
+                            _navRouter.Invalidate();
+                            RenderRouterGrid();
+                        });
+                    }
+                    catch { }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private void RenderRouterGrid()
+        {
+            if (_gridRouter == null) return;
+            _gridRouter.SuspendLayout();
+            _gridRouter.Rows.Clear();
+            foreach (LanDevice d in _lanDevices)
+            {
+                if (!MatchesSearch(d.IpAddress, d.MacAddress, d.Hostname, d.Vendor, d.ConnectionType)) continue;
+                string st = d.IsBlocked ? "Critical" : (d.Status == "Online" ? "Healthy" : "Info");
+                int idx = _gridRouter.Rows.Add(
+                    d.IsBlocked ? "Blocked" : "Online",
+                    d.IpAddress, d.MacAddress, d.Hostname, d.Vendor, d.ConnectionType, d.LatencyMs, d.Source);
+                _gridRouter.Rows[idx].Tag = d;
+            }
+            _gridRouter.ResumeLayout();
+        }
+
+        private LanDevice GetSelectedLanDevice()
+        {
+            if (_gridRouter == null || _gridRouter.SelectedRows.Count == 0) return null;
+            return _gridRouter.SelectedRows[0].Tag as LanDevice;
+        }
+
+        private void OnAddRouterClick(object sender, EventArgs e)
+        {
+            using (RouterEditDialog dlg = new RouterEditDialog(null))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _cfg.Routers.Add(dlg.Result);
+                    ConfigManager.Save(_configPath, _cfg);
+                    RefreshRouterCombo();
+            _cmbRouters.SelectedIndexChanged += delegate { if (_activePage == "Router") TriggerLanScanAsync(); };
+                    _cmbRouters.SelectedIndex = _cfg.Routers.Count - 1;
+                    TriggerLanScanAsync();
+                }
+            }
+        }
+
+        private void OnEditRouterClick(object sender, EventArgs e)
+        {
+            RouterProfile rp = GetSelectedRouter();
+            if (rp == null) return;
+            using (RouterEditDialog dlg = new RouterEditDialog(rp))
+            {
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _cfg.Routers[_cmbRouters.SelectedIndex] = dlg.Result;
+                    ConfigManager.Save(_configPath, _cfg);
+                    RefreshRouterCombo();
+            _cmbRouters.SelectedIndexChanged += delegate { if (_activePage == "Router") TriggerLanScanAsync(); };
+                    TriggerLanScanAsync();
+                }
+            }
+        }
+
+        private void OnDeleteRouterClick(object sender, EventArgs e)
+        {
+            RouterProfile rp = GetSelectedRouter();
+            if (rp == null) return;
+            if (MessageBox.Show(this, string.Format("Remove router '{0}'?", rp.Name), "Delete Router",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            {
+                _cfg.Routers.RemoveAt(_cmbRouters.SelectedIndex);
+                ConfigManager.Save(_configPath, _cfg);
+                RefreshRouterCombo();
+            _cmbRouters.SelectedIndexChanged += delegate { if (_activePage == "Router") TriggerLanScanAsync(); };
+                _lanDevices.Clear();
+                RenderRouterGrid();
+            }
+        }
+
+        private void OnOpenRouterPortalClick(object sender, EventArgs e)
+        {
+            RouterProfile rp = GetSelectedRouter();
+            if (rp == null) return;
+            string url = string.IsNullOrEmpty(rp.PortalUrl) ? ("http://" + rp.GatewayIp) : rp.PortalUrl;
+            try { System.Diagnostics.Process.Start(url); } catch { }
+        }
+
+        private void OnOpenPortalWithMacClick(object sender, EventArgs e)
+        {
+            LanDevice d = GetSelectedLanDevice();
+            if (d != null && !string.IsNullOrEmpty(d.MacAddress) && d.MacAddress != "-")
+                try { Clipboard.SetText(d.MacAddress); } catch { }
+            OnOpenRouterPortalClick(sender, e);
+        }
+
+        private void OnBlockDeviceClick(object sender, EventArgs e)
+        {
+            LanDevice d = GetSelectedLanDevice();
+            RouterProfile rp = GetSelectedRouter();
+            if (d == null) return;
+            if (d.IsGateway || d.IsLocalHost)
+            {
+                MessageBox.Show(this, "Cannot block the router gateway or this server itself.", "Block Device",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (MessageBox.Show(this,
+                string.Format("Block / Remove device?\n\nIP: {0}\nMAC: {1}\nHost: {2}\n\n" +
+                    "This blocks traffic on this server's firewall (and on MikroTik if configured), and copies the MAC so you can also add it to your router's MAC filter if needed.",
+                    d.IpAddress, d.MacAddress, d.Hostname),
+                "Block / Remove Device", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+
+            string msg;
+            bool ok = RouterManager.BlockDevice(rp, d, _cfg, _configPath, out msg);
+            if (!string.IsNullOrEmpty(d.MacAddress) && d.MacAddress != "-")
+                try { Clipboard.SetText(d.MacAddress); } catch { }
+            if (ok)
+            {
+                d.IsBlocked = true;
+                d.Status = "Blocked";
+                AddLog(StatusLevel.WARN, "Router", msg);
+                RenderRouterGrid();
+            }
+            MessageBox.Show(this, msg, "Block Device", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+
+        private void OnUnblockDeviceClick(object sender, EventArgs e)
+        {
+            LanDevice d = GetSelectedLanDevice();
+            RouterProfile rp = GetSelectedRouter();
+            if (d == null) return;
+            string msg;
+            RouterManager.UnblockDevice(rp, d, _cfg, _configPath, out msg);
+            d.IsBlocked = false;
+            d.Status = "Online";
+            AddLog(StatusLevel.OK, "Router", msg);
+            RenderRouterGrid();
+            MessageBox.Show(this, msg, "Unblock Device", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void OnWakeOnLanClick(object sender, EventArgs e)
+        {
+            LanDevice d = GetSelectedLanDevice();
+            if (d == null || string.IsNullOrEmpty(d.MacAddress) || d.MacAddress == "-")
+            {
+                MessageBox.Show(this, "Selected device has no valid MAC address.", "Wake-on-LAN", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (RouterManager.SendWakeOnLan(d.MacAddress))
+                MessageBox.Show(this, "Magic packet sent to " + d.MacAddress, "Wake-on-LAN", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void OnCopyDeviceMacClick(object sender, EventArgs e)
+        {
+            LanDevice d = GetSelectedLanDevice();
+            if (d != null && !string.IsNullOrEmpty(d.MacAddress))
+                try { Clipboard.SetText(d.MacAddress); } catch { }
+        }
+
+        private void OnCopyDeviceIpClick(object sender, EventArgs e)
+        {
+            LanDevice d = GetSelectedLanDevice();
+            if (d != null && !string.IsNullOrEmpty(d.IpAddress))
+                try { Clipboard.SetText(d.IpAddress); } catch { }
+        }
+
         private void SwitchPage(string page)
         {
             _activePage = page;
             _navDashboard.IsActive = (page == "Dashboard");
             _navServices.IsActive = (page == "Services");
             _navInfra.IsActive = (page == "Infra");
+            _navRouter.IsActive = (page == "Router");
             _navAlerts.IsActive = (page == "Alerts");
             _navLogs.IsActive = (page == "Logs");
             _navPerf.IsActive = (page == "Perf");
@@ -843,7 +1223,13 @@ namespace MSServerMonitor
             foreach (NavButton nb in _navButtons) nb.Invalidate();
 
             _pageDashboard.Visible = (page == "Dashboard");
-            _pageSingleGrid.Visible = (page != "Dashboard");
+            _pageRouter.Visible = (page == "Router");
+            _pageSingleGrid.Visible = (page != "Dashboard" && page != "Router");
+
+            if (page == "Router" && _lanDevices.Count == 0 && !_isScanningLan)
+            {
+                TriggerLanScanAsync();
+            }
 
             if (page == "Services")
             {
@@ -1075,6 +1461,7 @@ namespace MSServerMonitor
         private void RenderCurrentView()
         {
             if (_activePage == "Dashboard") RenderSummaryGrid();
+            else if (_activePage == "Router") RenderRouterGrid();
             else RenderDetailGrid();
         }
 
@@ -1314,7 +1701,7 @@ namespace MSServerMonitor
             string txt = Convert.ToString(e.Value ?? "");
             Color fg = Theme.Green;
             Color bg = Theme.GreenBg;
-            if (txt == "Critical") { fg = Theme.Red; bg = Theme.RedBg; }
+            if (txt == "Critical" || txt == "Blocked") { fg = Theme.Red; bg = Theme.RedBg; }
             else if (txt == "Warning") { fg = Theme.Amber; bg = Theme.AmberBg; }
             else if (txt == "Info") { fg = Theme.TextMuted; bg = Theme.CardAlt; }
 

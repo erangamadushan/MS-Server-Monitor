@@ -31,12 +31,14 @@ echo [2/4] Compiling MSServerMonitor.exe...
     /r:System.Windows.Forms.dll ^
     /r:System.ServiceProcess.dll ^
     /r:System.Management.dll ^
+    /r:System.Security.dll ^
     /r:System.Web.Extensions.dll ^
     "%ROOT%src\Models.cs" ^
     "%ROOT%src\IconHelper.cs" ^
     "%ROOT%src\ConfigManager.cs" ^
     "%ROOT%src\Probes.cs" ^
     "%ROOT%src\AutoDiscovery.cs" ^
+    "%ROOT%src\RouterManager.cs" ^
     "%ROOT%src\ModernControls.cs" ^
     "%ROOT%src\Updater.cs" ^
     "%ROOT%src\Dialogs.cs" ^

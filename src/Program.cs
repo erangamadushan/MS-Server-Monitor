@@ -17,6 +17,7 @@ namespace MSServerMonitor
         {
             bool testMode = false;
             bool jsonMode = false;
+            bool scanLanMode = false;
             bool minimized = false;
             bool portable = false;
             bool uninstall = false;
@@ -30,6 +31,7 @@ namespace MSServerMonitor
                     string low = (a ?? "").Trim().ToLowerInvariant();
                     if (low == "--test" || low == "-testonly" || low == "--cli") testMode = true;
                     else if (low == "--json") jsonMode = true;
+                    else if (low == "--scan-lan") scanLanMode = true;
                     else if (low == "--minimized" || low == "-m") minimized = true;
                     else if (low == "--portable") portable = true;
                     else if (low == "--uninstall" || low == "/uninstall") uninstall = true;
@@ -48,6 +50,21 @@ namespace MSServerMonitor
 
             string configPath = ConfigManager.GetConfigPath(portable);
             MonitorConfig cfg = ConfigManager.Load(configPath);
+
+            if (scanLanMode)
+            {
+                if (!Console.IsOutputRedirected) AttachConsole(-1);
+                RouterManager.EnsureDefaultRouters(cfg, configPath);
+                RouterProfile rp = cfg.Routers.Count > 0 ? cfg.Routers[0] : new RouterProfile { Name = "Local LAN", GatewayIp = "" };
+                var devs = RouterManager.ScanRouterNetwork(rp, cfg);
+                Console.WriteLine(string.Format("LAN SCAN: {0} ({1}) -> {2} device(s)", rp.Name, rp.GatewayIp, devs.Count));
+                foreach (LanDevice d in devs)
+                {
+                    Console.WriteLine(string.Format("  [{0,-7}] {1,-15} | {2,-17} | {3,-22} | {4,-18} | {5}",
+                        d.Status, d.IpAddress, d.MacAddress, d.Hostname, d.Vendor, d.ConnectionType));
+                }
+                return 0;
+            }
 
             if (testMode || jsonMode)
             {

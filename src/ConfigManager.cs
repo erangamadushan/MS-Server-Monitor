@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Web.Script.Serialization;
 
 namespace MSServerMonitor
@@ -63,6 +65,8 @@ namespace MSServerMonitor
                         if (loaded.CertCritDays <= 0) loaded.CertCritDays = 5;
                         if (loaded.IgnoredAutoServices == null) loaded.IgnoredAutoServices = cfg.IgnoredAutoServices;
                         if (loaded.Services == null) loaded.Services = new List<ServiceEntry>();
+                        if (loaded.Routers == null) loaded.Routers = new List<RouterProfile>();
+                        if (loaded.LocalBlockedIps == null) loaded.LocalBlockedIps = new List<string>();
                         return loaded;
                     }
                 }
@@ -142,6 +146,47 @@ namespace MSServerMonitor
             catch
             {
             }
+        }
+
+        public static string ProtectSecret(string plain)
+        {
+            if (string.IsNullOrEmpty(plain)) return "";
+            try
+            {
+                byte[] data = Encoding.UTF8.GetBytes(plain);
+                byte[] enc = ProtectedData.Protect(data, null, DataProtectionScope.LocalMachine);
+                return "DPAPI:" + Convert.ToBase64String(enc);
+            }
+            catch
+            {
+                try
+                {
+                    byte[] data = Encoding.UTF8.GetBytes(plain);
+                    byte[] enc = ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser);
+                    return "DPAPIU:" + Convert.ToBase64String(enc);
+                }
+                catch { return ""; }
+            }
+        }
+
+        public static string UnprotectSecret(string stored)
+        {
+            if (string.IsNullOrEmpty(stored)) return "";
+            try
+            {
+                if (stored.StartsWith("DPAPI:"))
+                {
+                    byte[] enc = Convert.FromBase64String(stored.Substring(6));
+                    return Encoding.UTF8.GetString(ProtectedData.Unprotect(enc, null, DataProtectionScope.LocalMachine));
+                }
+                if (stored.StartsWith("DPAPIU:"))
+                {
+                    byte[] enc = Convert.FromBase64String(stored.Substring(7));
+                    return Encoding.UTF8.GetString(ProtectedData.Unprotect(enc, null, DataProtectionScope.CurrentUser));
+                }
+                return stored;
+            }
+            catch { return ""; }
         }
 
         private static string GetStr(Dictionary<string, object> d, string key, string def)
