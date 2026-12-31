@@ -475,7 +475,7 @@ namespace MSServerMonitor
 
             DrawLegendItem(g, left, 4, Theme.Accent, "CPU %");
             DrawLegendItem(g, left + 78, 4, Theme.Cyan, "Memory %");
-            DrawLegendItem(g, left + 172, 4, Theme.Violet, "Disk %");
+            DrawLegendItem(g, left + 172, 4, Theme.Violet, "Disk I/O %");
             DrawLegendItem(g, left + 250, 4, Theme.Green, "Latency (ms/2)");
 
             using (Pen gridPen = new Pen(Color.FromArgb(30, 36, 46), 1f))
@@ -590,7 +590,7 @@ namespace MSServerMonitor
                     g.DrawString(hs.Time.ToString("MMM dd, HH:mm:ss"), hdrF, hdrBr, tx + 11, ty + 9);
                     DrawTipRow(g, tx + 11, ty + 29, tipW - 22, Theme.Accent, "CPU Load", string.Format("{0:F0}%", hs.CpuPercent), rowF, mutBr, hdrBr);
                     DrawTipRow(g, tx + 11, ty + 47, tipW - 22, Theme.Cyan, "Memory", string.Format("{0:F0}%", hs.RamPercent), rowF, mutBr, hdrBr);
-                    DrawTipRow(g, tx + 11, ty + 65, tipW - 22, Theme.Violet, "Disk Used", string.Format("{0:F0}%", hs.DiskPercent), rowF, mutBr, hdrBr);
+                    DrawTipRow(g, tx + 11, ty + 65, tipW - 22, Theme.Violet, "Disk I/O", string.Format("{0:F0}%", hs.DiskPercent), rowF, mutBr, hdrBr);
                     DrawTipRow(g, tx + 11, ty + 83, tipW - 22, Theme.Green, "Net Ping", string.Format("{0:F0} ms", hs.LatencyMs), rowF, mutBr, hdrBr);
                 }
             }

@@ -685,7 +685,7 @@ namespace MSServerMonitor
 
             _meterCpu = new SegmentedMeterControl { LabelText = "CPU Load", Dock = DockStyle.Top };
             _meterRam = new SegmentedMeterControl { LabelText = "Memory", Dock = DockStyle.Top };
-            _meterDisk = new SegmentedMeterControl { LabelText = "Disk Used", Dock = DockStyle.Top };
+            _meterDisk = new SegmentedMeterControl { LabelText = "Disk I/O", Dock = DockStyle.Top };
             _meterNet = new SegmentedMeterControl { LabelText = "Network Traffic", Dock = DockStyle.Top };
 
             RoundedCard anomalyBox = new RoundedCard();
@@ -906,18 +906,13 @@ namespace MSServerMonitor
         private void OnTimerTick(object sender, EventArgs e)
         {
             _fastTick++;
-            if (_fastTick >= 5 && !_isRefreshing && _lastSnap != null)
+            if (_fastTick >= 2 && !_isRefreshing && _lastSnap != null)
             {
                 _fastTick = 0;
                 AutoDiscovery.SampleFastTelemetry(_lastSnap.Host);
+                UpdateLiveResourceViews(_lastSnap.Host);
                 RecordTelemetry(_lastSnap.Host);
                 _chartMain.SetSamples(_history);
-                _meterCpu.Percent = _lastSnap.Host.CpuPercent;
-                _meterCpu.ValueLabel = string.Format("{0:F0}%", _lastSnap.Host.CpuPercent);
-                _meterCpu.Invalidate();
-                _meterNet.Percent = Math.Min(100.0, _lastSnap.Host.NetMbps * 2.0);
-                _meterNet.ValueLabel = string.Format("{0:F1} Mbps", _lastSnap.Host.NetMbps);
-                _meterNet.Invalidate();
             }
 
             if (_isRefreshing) return;
@@ -931,6 +926,53 @@ namespace MSServerMonitor
             {
                 _lblCountdown.Text = string.Format("Next: {0}s", _countdown);
             }
+        }
+
+        private void UpdateLiveResourceViews(HostSummary host)
+        {
+            double cpuD = _prevCpu >= 0 ? host.CpuPercent - _prevCpu : 0;
+            _prevCpu = host.CpuPercent;
+            _kpiCpu.ValueText = string.Format("{0:F0}%", host.CpuPercent);
+            _kpiCpu.FooterLeft = host.Hostname;
+            _kpiCpu.BadgeText = string.Format("{0}{1:F0}%", cpuD >= 0 ? "+" : "", cpuD);
+            _kpiCpu.BadgeColor = host.CpuPercent >= 85 ? Theme.Red : Theme.Green;
+            _kpiCpu.BadgeBg = host.CpuPercent >= 85 ? Theme.RedBg : Theme.GreenBg;
+            _kpiCpu.Invalidate();
+
+            double ramD = _prevRam >= 0 ? host.RamPercent - _prevRam : 0;
+            _prevRam = host.RamPercent;
+            _kpiRam.ValueText = string.Format("{0:F0}%", host.RamPercent);
+            _kpiRam.FooterLeft = host.RamUsage;
+            _kpiRam.BadgeText = string.Format("{0}{1:F0}%", ramD >= 0 ? "+" : "", ramD);
+            _kpiRam.BadgeColor = host.RamPercent >= 88 ? Theme.Red : Theme.Amber;
+            _kpiRam.BadgeBg = host.RamPercent >= 88 ? Theme.RedBg : Theme.AmberBg;
+            _kpiRam.Invalidate();
+
+            bool netUp = host.InternetLatencyMs > 0;
+            _kpiNet.ValueText = netUp ? string.Format("{0:F0}", host.InternetLatencyMs) : "Down";
+            _kpiNet.UnitText = netUp ? "ms" : "";
+            _kpiNet.FooterLeft = string.Format("{0:F2} Mbps I/O", host.NetMbps);
+            _kpiNet.BadgeText = netUp ? "Online" : "Offline";
+            _kpiNet.BadgeColor = netUp ? Theme.Green : Theme.Red;
+            _kpiNet.BadgeBg = netUp ? Theme.GreenBg : Theme.RedBg;
+            _kpiNet.Invalidate();
+
+            _meterCpu.Percent = host.CpuPercent;
+            _meterCpu.ValueLabel = string.Format("{0:F0}%", host.CpuPercent);
+            _meterCpu.Invalidate();
+
+            _meterRam.Percent = host.RamPercent;
+            _meterRam.ValueLabel = string.Format("{0:F0}%", host.RamPercent);
+            _meterRam.Invalidate();
+
+            _meterDisk.Percent = host.DiskIoPercent;
+            _meterDisk.ValueLabel = string.Format("{0:F0}%", host.DiskIoPercent);
+            _meterDisk.Invalidate();
+
+            double netPct = Math.Min(100.0, host.NetMbps * 2.0);
+            _meterNet.Percent = netPct;
+            _meterNet.ValueLabel = string.Format("{0:F2} Mbps", host.NetMbps);
+            _meterNet.Invalidate();
         }
 
         private void TriggerRefreshAsync()
@@ -997,51 +1039,7 @@ namespace MSServerMonitor
                 _kpiChecks.BadgeBg = Theme.GreenBg;
             }
             _kpiChecks.Invalidate();
-
-            double cpuD = _prevCpu >= 0 ? snap.Host.CpuPercent - _prevCpu : 0;
-            _prevCpu = snap.Host.CpuPercent;
-            _kpiCpu.ValueText = string.Format("{0:F0}%", snap.Host.CpuPercent);
-            _kpiCpu.FooterLeft = snap.Host.Hostname;
-            _kpiCpu.BadgeText = string.Format("{0}{1:F0}%", cpuD >= 0 ? "+" : "", cpuD);
-            _kpiCpu.BadgeColor = snap.Host.CpuPercent >= 85 ? Theme.Red : Theme.Green;
-            _kpiCpu.BadgeBg = snap.Host.CpuPercent >= 85 ? Theme.RedBg : Theme.GreenBg;
-            _kpiCpu.Invalidate();
-
-            double ramD = _prevRam >= 0 ? snap.Host.RamPercent - _prevRam : 0;
-            _prevRam = snap.Host.RamPercent;
-            _kpiRam.ValueText = string.Format("{0:F0}%", snap.Host.RamPercent);
-            _kpiRam.FooterLeft = snap.Host.RamUsage;
-            _kpiRam.BadgeText = string.Format("{0}{1:F0}%", ramD >= 0 ? "+" : "", ramD);
-            _kpiRam.BadgeColor = snap.Host.RamPercent >= 88 ? Theme.Red : Theme.Amber;
-            _kpiRam.BadgeBg = snap.Host.RamPercent >= 88 ? Theme.RedBg : Theme.AmberBg;
-            _kpiRam.Invalidate();
-
-            bool netUp = snap.Host.InternetLatencyMs > 0;
-            _kpiNet.ValueText = netUp ? string.Format("{0:F0}", snap.Host.InternetLatencyMs) : "Down";
-            _kpiNet.UnitText = netUp ? "ms" : "";
-            _kpiNet.FooterLeft = string.Format("{0:F2} Mbps I/O", snap.Host.NetMbps);
-            _kpiNet.BadgeText = netUp ? "Online" : "Offline";
-            _kpiNet.BadgeColor = netUp ? Theme.Green : Theme.Red;
-            _kpiNet.BadgeBg = netUp ? Theme.GreenBg : Theme.RedBg;
-            _kpiNet.Invalidate();
-
-            // Segmented Resource Meters
-            _meterCpu.Percent = snap.Host.CpuPercent;
-            _meterCpu.ValueLabel = string.Format("{0:F0}%", snap.Host.CpuPercent);
-            _meterCpu.Invalidate();
-
-            _meterRam.Percent = snap.Host.RamPercent;
-            _meterRam.ValueLabel = string.Format("{0:F0}%", snap.Host.RamPercent);
-            _meterRam.Invalidate();
-
-            _meterDisk.Percent = snap.Host.DiskPercent;
-            _meterDisk.ValueLabel = string.Format("{0:F0}%", snap.Host.DiskPercent);
-            _meterDisk.Invalidate();
-
-            double netPct = Math.Min(100.0, snap.Host.NetMbps * 2.0);
-            _meterNet.Percent = netPct;
-            _meterNet.ValueLabel = string.Format("{0:F1} Mbps", snap.Host.NetMbps);
-            _meterNet.Invalidate();
+            UpdateLiveResourceViews(snap.Host);
 
             _chartMain.SetSamples(_history);
 
@@ -1085,7 +1083,7 @@ namespace MSServerMonitor
                 Time = DateTime.Now,
                 CpuPercent = host.CpuPercent,
                 RamPercent = host.RamPercent,
-                DiskPercent = host.DiskPercent,
+                DiskPercent = host.DiskIoPercent,
                 LatencyMs = host.InternetLatencyMs,
                 NetMbps = host.NetMbps
             });

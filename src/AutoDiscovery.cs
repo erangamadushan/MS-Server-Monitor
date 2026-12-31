@@ -20,8 +20,59 @@ namespace MSServerMonitor
     public static class AutoDiscovery
     {
         private static PerformanceCounter _cpuCounter;
+        private static PerformanceCounter _diskIoCounter;
+        private static bool _countersInit;
         private static long _prevNetBytes = -1;
         private static DateTime _prevNetTime = DateTime.MinValue;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private class MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+            public MEMORYSTATUSEX()
+            {
+                this.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+            }
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalMemoryStatusEx([In, Out] MEMORYSTATUSEX lpBuffer);
+
+        private static void EnsurePerfCounters()
+        {
+            if (_countersInit) return;
+            _countersInit = true;
+            try
+            {
+                _cpuCounter = new PerformanceCounter("Processor Information", "% Processor Utility", "_Total");
+                _cpuCounter.NextValue();
+            }
+            catch
+            {
+                try
+                {
+                    _cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total");
+                    _cpuCounter.NextValue();
+                }
+                catch { _cpuCounter = null; }
+            }
+
+            try
+            {
+                _diskIoCounter = new PerformanceCounter("PhysicalDisk", "% Disk Time", "_Total");
+                _diskIoCounter.NextValue();
+            }
+            catch { _diskIoCounter = null; }
+        }
 
         // P/Invoke for WTS Active RDP Sessions
         [DllImport("wtsapi32.dll", SetLastError = true)]
@@ -76,6 +127,8 @@ namespace MSServerMonitor
         public static void SampleFastTelemetry(HostSummary host)
         {
             if (host == null) return;
+            EnsurePerfCounters();
+
             try
             {
                 if (_cpuCounter != null)
@@ -83,6 +136,30 @@ namespace MSServerMonitor
                     float cpu = _cpuCounter.NextValue();
                     host.CpuPercent = Math.Max(0, Math.Min(100, cpu));
                     host.CpuUsage = string.Format("{0:F0}%", host.CpuPercent);
+                }
+            }
+            catch { }
+
+            try
+            {
+                MEMORYSTATUSEX mem = new MEMORYSTATUSEX();
+                if (GlobalMemoryStatusEx(mem) && mem.ullTotalPhys > 0)
+                {
+                    double totalGb = mem.ullTotalPhys / 1024.0 / 1024.0 / 1024.0;
+                    double availGb = mem.ullAvailPhys / 1024.0 / 1024.0 / 1024.0;
+                    double usedGb = Math.Max(0, totalGb - availGb);
+                    host.RamPercent = (usedGb / totalGb) * 100.0;
+                    host.RamUsage = string.Format("{0:F1}/{1:F1} GB ({2:F0}%)", usedGb, totalGb, host.RamPercent);
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (_diskIoCounter != null)
+                {
+                    float dio = _diskIoCounter.NextValue();
+                    host.DiskIoPercent = Math.Max(0, Math.Min(100, dio));
                 }
             }
             catch { }
@@ -249,23 +326,10 @@ namespace MSServerMonitor
             }
             catch { }
 
-            try
-            {
-                if (_cpuCounter == null)
-                {
-                    _cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total");
-                    _cpuCounter.NextValue();
-                    System.Threading.Thread.Sleep(150);
-                }
-                float cpu = _cpuCounter.NextValue();
-                host.CpuUsage = string.Format("{0:F0}%", cpu);
-                host.CpuPercent = Math.Max(0, Math.Min(100, cpu));
-            }
-            catch
-            {
-                host.CpuUsage = "-";
-                host.CpuPercent = 0;
-            }
+            bool needSleep = !_countersInit;
+            EnsurePerfCounters();
+            if (needSleep) System.Threading.Thread.Sleep(250);
+            SampleFastTelemetry(host);
 
             try
             {
@@ -1367,12 +1431,21 @@ namespace MSServerMonitor
             }
             catch { }
 
-            // Check Internet TCP/53 reachability
-            long pingMs;
-            string pingErr;
-            bool netUp = ProbeRunner.TcpCheck("1.1.1.1", 53, 2000, out pingMs, out pingErr) ||
-                         ProbeRunner.TcpCheck("8.8.8.8", 53, 2000, out pingMs, out pingErr);
-            host.InternetLatencyMs = netUp ? pingMs : 0;
+            // Check Internet TCP/53 reachability (take best of 2 fast endpoints to avoid cold-socket spikes)
+            long bestMs = long.MaxValue;
+            bool netUp = false;
+            foreach (string probeHost in new string[] { "1.1.1.1", "8.8.8.8" })
+            {
+                long pms;
+                string perr;
+                if (ProbeRunner.TcpCheck(probeHost, 53, 1500, out pms, out perr))
+                {
+                    netUp = true;
+                    if (pms < bestMs) bestMs = pms;
+                }
+            }
+            long pingMs = netUp ? bestMs : 0;
+            host.InternetLatencyMs = pingMs;
             if (!netUp && nicStatus < StatusLevel.WARN) nicStatus = StatusLevel.WARN;
 
             // Optional Dual-WAN Failover state file

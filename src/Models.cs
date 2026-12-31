@@ -6,7 +6,7 @@ namespace MSServerMonitor
 {
     public static class AppInfo
     {
-        public const string Version = "2.3.0";
+        public const string Version = "2.3.1";
         public const string RepoSlug = "erangamadushan/MS-Server-Monitor";
     }
 
@@ -141,6 +141,7 @@ namespace MSServerMonitor
         public string RamUsage { get; set; }
         public double RamPercent { get; set; }
         public double DiskPercent { get; set; }
+        public double DiskIoPercent { get; set; }
         public double NetMbps { get; set; }
         public double InternetLatencyMs { get; set; }
         public string LocalIps { get; set; }
