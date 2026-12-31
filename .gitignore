@@ -3,3 +3,5 @@ build/
 *.tmp
 config.json
 dist/config.json
+usage.json
+dist/usage.json

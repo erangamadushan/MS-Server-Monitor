@@ -22,8 +22,6 @@ namespace MSServerMonitor
         private static PerformanceCounter _cpuCounter;
         private static PerformanceCounter _diskIoCounter;
         private static bool _countersInit;
-        private static long _prevNetBytes = -1;
-        private static DateTime _prevNetTime = DateTime.MinValue;
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
         private class MEMORYSTATUSEX
@@ -166,27 +164,7 @@ namespace MSServerMonitor
 
             try
             {
-                long totalBytes = 0;
-                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
-                        ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
-                    IPInterfaceStatistics stats = ni.GetIPStatistics();
-                    totalBytes += stats.BytesReceived + stats.BytesSent;
-                }
-                DateTime now = DateTime.UtcNow;
-                if (_prevNetBytes >= 0 && _prevNetTime != DateTime.MinValue)
-                {
-                    double sec = (now - _prevNetTime).TotalSeconds;
-                    if (sec > 0.2 && totalBytes >= _prevNetBytes)
-                    {
-                        double bps = (totalBytes - _prevNetBytes) * 8.0 / sec;
-                        host.NetMbps = Math.Round(bps / 1000000.0, 2);
-                    }
-                }
-                _prevNetBytes = totalBytes;
-                _prevNetTime = now;
+                DataUsageTracker.Sample(host);
             }
             catch { }
         }
@@ -227,7 +205,7 @@ namespace MSServerMonitor
             DiscoverRdpAndSessionsInfra(snap, serviceMap, listeningPorts);
             DiscoverServerRolesInfra(snap, serviceMap);
             DiscoverDefenderInfra(snap, serviceMap);
-            DiscoverNetworkAndWanInfra(snap, snap.Host);
+            DiscoverNetworkAndWanInfra(snap, snap.Host, cfg);
             DiscoverAutoStartServicesWatchInfra(snap, cfg, serviceMap);
 
             // 5. Tally Counts
@@ -1358,7 +1336,7 @@ namespace MSServerMonitor
             });
         }
 
-        private static void DiscoverNetworkAndWanInfra(MonitorSnapshot snap, HostSummary host)
+        private static void DiscoverNetworkAndWanInfra(MonitorSnapshot snap, HostSummary host, MonitorConfig cfg)
         {
             List<string> nicLines = new List<string>();
             StatusLevel nicStatus = StatusLevel.OK;
@@ -1404,33 +1382,6 @@ namespace MSServerMonitor
             }
             catch { }
 
-            // Measure live network throughput (Mbps)
-            try
-            {
-                long totalBytes = 0;
-                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
-                {
-                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
-                        ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
-                    IPInterfaceStatistics stats = ni.GetIPStatistics();
-                    totalBytes += stats.BytesReceived + stats.BytesSent;
-                }
-                DateTime now = DateTime.UtcNow;
-                if (_prevNetBytes >= 0 && _prevNetTime != DateTime.MinValue)
-                {
-                    double sec = (now - _prevNetTime).TotalSeconds;
-                    if (sec > 0.2 && totalBytes >= _prevNetBytes)
-                    {
-                        double bps = (totalBytes - _prevNetBytes) * 8.0 / sec;
-                        host.NetMbps = Math.Round(bps / 1000000.0, 2);
-                    }
-                }
-                _prevNetBytes = totalBytes;
-                _prevNetTime = now;
-            }
-            catch { }
-
             // Check Internet TCP/53 reachability (take best of 2 fast endpoints to avoid cold-socket spikes)
             long bestMs = long.MaxValue;
             bool netUp = false;
@@ -1473,6 +1424,24 @@ namespace MSServerMonitor
                 Summary = wanNote,
                 Details = nicLines.Count > 0 ? string.Join(" | ", nicLines.ToArray()) : "No physical NICs"
             });
+
+            if (cfg != null && cfg.MonthlyDataCapGb > 0)
+            {
+                DataUsageSummary du = DataUsageTracker.GetSummary();
+                double monthGb = (du.MonthDownBytes + du.MonthUpBytes) / 1073741824.0;
+                double pctCap = (monthGb / cfg.MonthlyDataCapGb) * 100.0;
+                StatusLevel capSt = pctCap >= 100.0 ? StatusLevel.CRIT : (pctCap >= 85.0 ? StatusLevel.WARN : StatusLevel.OK);
+                snap.Infra.Add(new InfraResult
+                {
+                    Status = capSt,
+                    Component = "Monthly Data Quota",
+                    Summary = string.Format("{0:F2} / {1:F0} GB ({2:F0}%)", monthGb, cfg.MonthlyDataCapGb, pctCap),
+                    Details = string.Format("Today: {0} | Month DL: {1} | UL: {2}",
+                        DataUsageTracker.FormatBytes(du.TodayDownBytes + du.TodayUpBytes),
+                        DataUsageTracker.FormatBytes(du.MonthDownBytes),
+                        DataUsageTracker.FormatBytes(du.MonthUpBytes))
+                });
+            }
         }
 
         private static void DiscoverAutoStartServicesWatchInfra(MonitorSnapshot snap, MonitorConfig cfg,

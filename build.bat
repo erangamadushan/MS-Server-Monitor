@@ -38,6 +38,7 @@ echo [2/4] Compiling MSServerMonitor.exe...
     "%ROOT%src\ConfigManager.cs" ^
     "%ROOT%src\Probes.cs" ^
     "%ROOT%src\AutoDiscovery.cs" ^
+    "%ROOT%src\DataUsageTracker.cs" ^
     "%ROOT%src\RouterManager.cs" ^
     "%ROOT%src\ModernControls.cs" ^
     "%ROOT%src\Updater.cs" ^

@@ -36,6 +36,7 @@ namespace MSServerMonitor
         private NavButton _navServices;
         private NavButton _navInfra;
         private NavButton _navRouter;
+        private NavButton _navDataUsage;
         private NavButton _navAlerts;
         private NavButton _navLogs;
         private NavButton _navPerf;
@@ -71,6 +72,7 @@ namespace MSServerMonitor
         private Panel _pageDashboard;
         private Panel _pageSingleGrid;
         private Panel _pageRouter;
+        private Panel _pageDataUsage;
         private Label _lblPageTitle;
         private FlowLayoutPanel _pageToolbar;
         private PillButton _btnGridAdd;
@@ -87,6 +89,14 @@ namespace MSServerMonitor
         private PillButton _btnUnblockDev;
         private List<LanDevice> _lanDevices = new List<LanDevice>();
         private bool _isScanningLan;
+
+        // Data Usage page controls
+        private KpiCard _duToday;
+        private KpiCard _duMonth;
+        private KpiCard _duSpeed;
+        private KpiCard _duSession;
+        private DataGridView _gridAdapters;
+        private DataGridView _gridUsageHist;
 
         private DataGridView _gridSummary;
         private DataGridView _gridDetail;
@@ -108,6 +118,7 @@ namespace MSServerMonitor
             _portableMode = portableMode;
             _countdown = cfg.RefreshIntervalSeconds;
 
+            DataUsageTracker.Initialize(Path.GetDirectoryName(configPath));
             InitializeUi();
             InitializeTray();
 
@@ -214,6 +225,8 @@ namespace MSServerMonitor
             _pageDashboard = BuildDashboardPage();
             _pageSingleGrid = BuildDetailPage();
             _pageRouter = BuildRouterPage();
+            _pageDataUsage = BuildDataUsagePage();
+            _contentHost.Controls.Add(_pageDataUsage);
             _contentHost.Controls.Add(_pageRouter);
             _contentHost.Controls.Add(_pageSingleGrid);
             _contentHost.Controls.Add(_pageDashboard);
@@ -455,25 +468,28 @@ namespace MSServerMonitor
             _navServices = MakeNav("Services & Checks", "◫", 70);
             _navInfra = MakeNav("Infrastructure", "▤", 108);
             _navRouter = MakeNav("Router & Devices", "⇄", 146);
-            _navAlerts = MakeNav("Alerts & Incidents", "⚠", 184);
-            _navLogs = MakeNav("Logs & Activity", "≡", 222);
-            _navPerf = MakeNav("Performance", "📈", 260);
+            _navDataUsage = MakeNav("Data Usage", "⇵", 184);
+            _navAlerts = MakeNav("Alerts & Incidents", "⚠", 222);
+            _navLogs = MakeNav("Logs & Activity", "≡", 260);
+            _navPerf = MakeNav("Performance", "📈", 298);
 
             _navDashboard.Click += delegate { SwitchPage("Dashboard"); };
             _navServices.Click += delegate { SwitchPage("Services"); };
             _navInfra.Click += delegate { SwitchPage("Infra"); };
             _navRouter.Click += delegate { SwitchPage("Router"); };
+            _navDataUsage.Click += delegate { SwitchPage("DataUsage"); };
             _navAlerts.Click += delegate { SwitchPage("Alerts"); };
             _navLogs.Click += delegate { SwitchPage("Logs"); };
             _navPerf.Click += delegate { SwitchPage("Perf"); };
 
-            _navButtons.AddRange(new NavButton[] { _navDashboard, _navServices, _navInfra, _navRouter, _navAlerts, _navLogs, _navPerf });
+            _navButtons.AddRange(new NavButton[] { _navDashboard, _navServices, _navInfra, _navRouter, _navDataUsage, _navAlerts, _navLogs, _navPerf });
 
             navWrap.Controls.Add(lblMain);
             navWrap.Controls.Add(_navDashboard);
             navWrap.Controls.Add(_navServices);
             navWrap.Controls.Add(_navInfra);
             navWrap.Controls.Add(_navRouter);
+            navWrap.Controls.Add(_navDataUsage);
             navWrap.Controls.Add(_navAlerts);
             navWrap.Controls.Add(_navLogs);
             navWrap.Controls.Add(_navPerf);
@@ -636,7 +652,7 @@ namespace MSServerMonitor
             _kpiChecks = new KpiCard { Dock = DockStyle.Fill, TitleText = "Active Checks", ValueText = "0", UnitText = "Checks", Glyph = "▤", FooterLeft = "Probing...", BadgeText = "INIT" };
             _kpiCpu = new KpiCard { Dock = DockStyle.Fill, TitleText = "CPU Load", ValueText = "0%", UnitText = "", Glyph = "⚙", FooterLeft = "Local processor", BadgeText = "0%" };
             _kpiRam = new KpiCard { Dock = DockStyle.Fill, TitleText = "Memory Usage", ValueText = "0%", UnitText = "", Glyph = "◫", FooterLeft = "RAM", BadgeText = "0%" };
-            _kpiNet = new KpiCard { Dock = DockStyle.Fill, TitleText = "Network & Ping", ValueText = "-", UnitText = "ms", Glyph = "⇅", FooterLeft = "Internet probe", BadgeText = "...", Margin = new Padding(0) };
+            _kpiNet = new KpiCard { Dock = DockStyle.Fill, TitleText = "Data Usage (Today)", ValueText = "0 MB", UnitText = "", Glyph = "⇵", FooterLeft = "↓ 0 MB  ↑ 0 MB", BadgeText = "...", Margin = new Padding(0) };
 
             kpiRow.Controls.Add(_kpiChecks, 0, 0);
             kpiRow.Controls.Add(_kpiCpu, 1, 0);
@@ -1209,6 +1225,204 @@ namespace MSServerMonitor
                 try { Clipboard.SetText(d.IpAddress); } catch { }
         }
 
+        private Panel BuildDataUsagePage()
+        {
+            Panel p = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Canvas };
+
+            Panel hdr = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.Canvas };
+            Label lblTitle = new Label
+            {
+                Text = "Data Usage & Bandwidth Tracker",
+                Font = new Font("Segoe UI Semibold", 14.5f),
+                ForeColor = Theme.TextPrimary,
+                AutoSize = true,
+                Location = new Point(0, 8)
+            };
+            FlowLayoutPanel hdrBtns = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                Width = 260,
+                FlowDirection = FlowDirection.RightToLeft,
+                Padding = new Padding(0, 8, 0, 0),
+                BackColor = Theme.Canvas
+            };
+            PillButton btnResetToday = MakeTopBtn("Reset Today", Theme.RedBg, Theme.Red, Theme.Red, 102);
+            btnResetToday.Click += delegate
+            {
+                if (MessageBox.Show(this, "Reset today's data usage counter to 0?", "Reset Today",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    DataUsageTracker.ResetToday();
+                    RenderDataUsagePage();
+                }
+            };
+            PillButton btnExportCsv = MakeTopBtn("Export CSV", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 100);
+            btnExportCsv.Click += OnExportUsageCsvClick;
+            hdrBtns.Controls.Add(btnResetToday);
+            hdrBtns.Controls.Add(btnExportCsv);
+            hdr.Controls.Add(lblTitle);
+            hdr.Controls.Add(hdrBtns);
+
+            TableLayoutPanel kpiRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                Height = 138,
+                ColumnCount = 4,
+                RowCount = 1,
+                Padding = new Padding(0, 4, 0, 10)
+            };
+            for (int i = 0; i < 4; i++) kpiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+
+            _duToday = new KpiCard { Dock = DockStyle.Fill, TitleText = "Today Total", ValueText = "0 B", Glyph = "⇵", FooterLeft = "↓ 0 B  ↑ 0 B", BadgeText = "Today" };
+            _duMonth = new KpiCard { Dock = DockStyle.Fill, TitleText = "This Month", ValueText = "0 B", Glyph = "▤", FooterLeft = "↓ 0 B  ↑ 0 B", BadgeText = "Month" };
+            _duSpeed = new KpiCard { Dock = DockStyle.Fill, TitleText = "Live Speed", ValueText = "0.0", UnitText = "Mbps", Glyph = "⇅", FooterLeft = "↓ 0.0  ↑ 0.0 Mbps", BadgeText = "Live" };
+            _duSession = new KpiCard { Dock = DockStyle.Fill, TitleText = "This Session", ValueText = "0 B", Glyph = "◷", FooterLeft = "Since app start", BadgeText = "Active", Margin = new Padding(0) };
+
+            kpiRow.Controls.Add(_duToday, 0, 0);
+            kpiRow.Controls.Add(_duMonth, 1, 0);
+            kpiRow.Controls.Add(_duSpeed, 2, 0);
+            kpiRow.Controls.Add(_duSession, 3, 0);
+
+            SplitContainer split = new SplitContainer
+            {
+                Dock = DockStyle.Fill,
+                Orientation = Orientation.Horizontal,
+                SplitterDistance = 210,
+                SplitterWidth = 10,
+                BackColor = Theme.Canvas
+            };
+
+            RoundedCard adCard = new RoundedCard { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 14, 10) };
+            Label lblAd = new Label { Text = "Network Adapters (Live Rate & Session)", Font = new Font("Segoe UI Semibold", 10f), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
+            _gridAdapters = CreateModernGrid();
+            _gridAdapters.Columns.Add("Status", "Status");
+            _gridAdapters.Columns.Add("Adapter", "Adapter");
+            _gridAdapters.Columns.Add("IP", "IP Address");
+            _gridAdapters.Columns.Add("Link", "Link Speed");
+            _gridAdapters.Columns.Add("DownRate", "Download ↓");
+            _gridAdapters.Columns.Add("UpRate", "Upload ↑");
+            _gridAdapters.Columns.Add("SessDown", "Session DL");
+            _gridAdapters.Columns.Add("SessUp", "Session UL");
+            _gridAdapters.Columns.Add("SessTot", "Session Total");
+            _gridAdapters.Columns["Status"].Width = 84;
+            _gridAdapters.Columns["Adapter"].Width = 170;
+            _gridAdapters.Columns["IP"].Width = 130;
+            _gridAdapters.Columns["Link"].Width = 100;
+            _gridAdapters.Columns["DownRate"].Width = 105;
+            _gridAdapters.Columns["UpRate"].Width = 105;
+            _gridAdapters.Columns["SessDown"].Width = 110;
+            _gridAdapters.Columns["SessUp"].Width = 110;
+            _gridAdapters.Columns["SessTot"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            adCard.Controls.Add(_gridAdapters);
+            adCard.Controls.Add(lblAd);
+
+            RoundedCard histCard = new RoundedCard { Dock = DockStyle.Fill, Padding = new Padding(14, 10, 14, 10) };
+            Label lblHist = new Label { Text = "Daily Data Usage History (Persistent across reboots)", Font = new Font("Segoe UI Semibold", 10f), ForeColor = Theme.TextPrimary, Dock = DockStyle.Top, Height = 26 };
+            _gridUsageHist = CreateModernGrid();
+            _gridUsageHist.Columns.Add("Date", "Date");
+            _gridUsageHist.Columns.Add("DL", "Download ↓");
+            _gridUsageHist.Columns.Add("UL", "Upload ↑");
+            _gridUsageHist.Columns.Add("Total", "Total Data");
+            _gridUsageHist.Columns.Add("Peak", "Peak Speed");
+            _gridUsageHist.Columns["Date"].Width = 160;
+            _gridUsageHist.Columns["DL"].Width = 170;
+            _gridUsageHist.Columns["UL"].Width = 170;
+            _gridUsageHist.Columns["Total"].Width = 180;
+            _gridUsageHist.Columns["Peak"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            histCard.Controls.Add(_gridUsageHist);
+            histCard.Controls.Add(lblHist);
+
+            split.Panel1.Controls.Add(adCard);
+            split.Panel2.Controls.Add(histCard);
+
+            p.Controls.Add(split);
+            p.Controls.Add(kpiRow);
+            p.Controls.Add(hdr);
+            return p;
+        }
+
+        private void OnExportUsageCsvClick(object sender, EventArgs e)
+        {
+            DataUsageSummary du = DataUsageTracker.GetSummary();
+            using (SaveFileDialog sfd = new SaveFileDialog())
+            {
+                sfd.Filter = "CSV (*.csv)|*.csv";
+                sfd.FileName = string.Format("MS-DataUsage-{0}-{1}.csv", Environment.MachineName, DateTime.Now.ToString("yyyyMMdd"));
+                if (sfd.ShowDialog(this) == DialogResult.OK)
+                {
+                    StringBuilder sb = new StringBuilder();
+                    sb.AppendLine("Date,DownloadBytes,UploadBytes,TotalBytes,PeakMbps");
+                    foreach (DailyUsageRecord r in du.History)
+                        sb.AppendLine(string.Format("{0},{1},{2},{3},{4:F2}", r.Date, r.DownloadBytes, r.UploadBytes, r.DownloadBytes + r.UploadBytes, r.PeakMbps));
+                    File.WriteAllText(sfd.FileName, sb.ToString());
+                    MessageBox.Show(this, "Usage CSV exported.", "Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+        }
+
+        private void RenderDataUsagePage()
+        {
+            DataUsageSummary du = DataUsageTracker.GetSummary();
+            long todayTot = du.TodayDownBytes + du.TodayUpBytes;
+            long monthTot = du.MonthDownBytes + du.MonthUpBytes;
+            long sessTot = du.SessionDownBytes + du.SessionUpBytes;
+
+            _duToday.ValueText = DataUsageTracker.FormatBytes(todayTot);
+            _duToday.FooterLeft = string.Format("↓ {0}  ↑ {1}", DataUsageTracker.FormatBytes(du.TodayDownBytes), DataUsageTracker.FormatBytes(du.TodayUpBytes));
+            _duToday.Invalidate();
+
+            _duMonth.ValueText = DataUsageTracker.FormatBytes(monthTot);
+            _duMonth.FooterLeft = string.Format("↓ {0}  ↑ {1}", DataUsageTracker.FormatBytes(du.MonthDownBytes), DataUsageTracker.FormatBytes(du.MonthUpBytes));
+            if (_cfg.MonthlyDataCapGb > 0)
+            {
+                double pct = ((monthTot / 1073741824.0) / _cfg.MonthlyDataCapGb) * 100.0;
+                _duMonth.BadgeText = string.Format("{0:F0}% Cap", pct);
+                _duMonth.BadgeColor = pct >= 100 ? Theme.Red : (pct >= 85 ? Theme.Amber : Theme.Green);
+                _duMonth.BadgeBg = pct >= 100 ? Theme.RedBg : (pct >= 85 ? Theme.AmberBg : Theme.GreenBg);
+            }
+            else
+            {
+                _duMonth.BadgeText = DateTime.Today.ToString("MMM yyyy");
+            }
+            _duMonth.Invalidate();
+
+            _duSpeed.ValueText = string.Format("{0:F1}", du.LiveDownMbps + du.LiveUpMbps);
+            _duSpeed.FooterLeft = string.Format("↓ {0:F2}  ↑ {1:F2} Mbps", du.LiveDownMbps, du.LiveUpMbps);
+            _duSpeed.Invalidate();
+
+            _duSession.ValueText = DataUsageTracker.FormatBytes(sessTot);
+            _duSession.FooterLeft = string.Format("↓ {0}  ↑ {1}", DataUsageTracker.FormatBytes(du.SessionDownBytes), DataUsageTracker.FormatBytes(du.SessionUpBytes));
+            _duSession.Invalidate();
+
+            _gridAdapters.SuspendLayout();
+            _gridAdapters.Rows.Clear();
+            foreach (AdapterUsageRow a in du.Adapters)
+            {
+                _gridAdapters.Rows.Add(
+                    a.Status == "Up" ? "Healthy" : "Info",
+                    a.Name, a.IpAddress, a.LinkSpeed,
+                    string.Format("{0:F2} Mbps", a.DownMbps),
+                    string.Format("{0:F2} Mbps", a.UpMbps),
+                    DataUsageTracker.FormatBytes(a.SessionDownBytes),
+                    DataUsageTracker.FormatBytes(a.SessionUpBytes),
+                    DataUsageTracker.FormatBytes(a.SessionDownBytes + a.SessionUpBytes));
+            }
+            _gridAdapters.ResumeLayout();
+
+            _gridUsageHist.SuspendLayout();
+            _gridUsageHist.Rows.Clear();
+            foreach (DailyUsageRecord r in du.History)
+            {
+                _gridUsageHist.Rows.Add(
+                    r.Date,
+                    DataUsageTracker.FormatBytes(r.DownloadBytes),
+                    DataUsageTracker.FormatBytes(r.UploadBytes),
+                    DataUsageTracker.FormatBytes(r.DownloadBytes + r.UploadBytes),
+                    string.Format("{0:F2} Mbps", r.PeakMbps));
+            }
+            _gridUsageHist.ResumeLayout();
+        }
+
         private void SwitchPage(string page)
         {
             _activePage = page;
@@ -1216,6 +1430,7 @@ namespace MSServerMonitor
             _navServices.IsActive = (page == "Services");
             _navInfra.IsActive = (page == "Infra");
             _navRouter.IsActive = (page == "Router");
+            _navDataUsage.IsActive = (page == "DataUsage");
             _navAlerts.IsActive = (page == "Alerts");
             _navLogs.IsActive = (page == "Logs");
             _navPerf.IsActive = (page == "Perf");
@@ -1224,7 +1439,8 @@ namespace MSServerMonitor
 
             _pageDashboard.Visible = (page == "Dashboard");
             _pageRouter.Visible = (page == "Router");
-            _pageSingleGrid.Visible = (page != "Dashboard" && page != "Router");
+            _pageDataUsage.Visible = (page == "DataUsage");
+            _pageSingleGrid.Visible = (page != "Dashboard" && page != "Router" && page != "DataUsage");
 
             if (page == "Router" && _lanDevices.Count == 0 && !_isScanningLan)
             {
@@ -1287,6 +1503,7 @@ namespace MSServerMonitor
                 UpdateLiveResourceViews(_lastSnap.Host);
                 RecordTelemetry(_lastSnap.Host);
                 _chartMain.SetSamples(_history);
+                if (_activePage == "DataUsage") RenderDataUsagePage();
             }
 
             if (_isRefreshing) return;
@@ -1318,11 +1535,13 @@ namespace MSServerMonitor
             _kpiRam.BadgeBg = host.RamPercent >= 88 ? Theme.RedBg : Theme.AmberBg;
             _kpiRam.Invalidate();
 
+            DataUsageSummary du = DataUsageTracker.GetSummary();
+            long todayTot = du.TodayDownBytes + du.TodayUpBytes;
             bool netUp = host.InternetLatencyMs > 0;
-            _kpiNet.ValueText = netUp ? string.Format("{0:F0}", host.InternetLatencyMs) : "Down";
-            _kpiNet.UnitText = netUp ? "ms" : "";
-            _kpiNet.FooterLeft = string.Format("{0:F2} Mbps I/O", host.NetMbps);
-            _kpiNet.BadgeText = netUp ? "Online" : "Offline";
+            _kpiNet.ValueText = DataUsageTracker.FormatBytes(todayTot);
+            _kpiNet.UnitText = "";
+            _kpiNet.FooterLeft = string.Format("↓{0} ↑{1}", DataUsageTracker.FormatBytes(du.TodayDownBytes), DataUsageTracker.FormatBytes(du.TodayUpBytes));
+            _kpiNet.BadgeText = netUp ? string.Format("{0:F0} ms", host.InternetLatencyMs) : "Offline";
             _kpiNet.BadgeColor = netUp ? Theme.Green : Theme.Red;
             _kpiNet.BadgeBg = netUp ? Theme.GreenBg : Theme.RedBg;
             _kpiNet.Invalidate();
@@ -1341,7 +1560,7 @@ namespace MSServerMonitor
 
             double netPct = Math.Min(100.0, host.NetMbps * 2.0);
             _meterNet.Percent = netPct;
-            _meterNet.ValueLabel = string.Format("{0:F2} Mbps", host.NetMbps);
+            _meterNet.ValueLabel = string.Format("↓{0:F1} ↑{1:F1} Mbps", host.NetDownMbps, host.NetUpMbps);
             _meterNet.Invalidate();
         }
 
@@ -1462,6 +1681,7 @@ namespace MSServerMonitor
         {
             if (_activePage == "Dashboard") RenderSummaryGrid();
             else if (_activePage == "Router") RenderRouterGrid();
+            else if (_activePage == "DataUsage") RenderDataUsagePage();
             else RenderDetailGrid();
         }
 
@@ -1840,6 +2060,7 @@ namespace MSServerMonitor
                 this.ShowInTaskbar = false;
                 return;
             }
+            DataUsageTracker.SaveNow();
             if (_timer != null) _timer.Stop();
             if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); }
         }

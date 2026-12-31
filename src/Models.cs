@@ -6,7 +6,7 @@ namespace MSServerMonitor
 {
     public static class AppInfo
     {
-        public const string Version = "2.4.0";
+        public const string Version = "2.5.0";
         public const string RepoSlug = "erangamadushan/MS-Server-Monitor";
     }
 
@@ -80,6 +80,7 @@ namespace MSServerMonitor
         public int DiskCritPercentFree { get; set; }
         public int CertWarnDays { get; set; }
         public int CertCritDays { get; set; }
+        public double MonthlyDataCapGb { get; set; }
         public List<string> IgnoredAutoServices { get; set; }
         public List<ServiceEntry> Services { get; set; }
         public List<RouterProfile> Routers { get; set; }
@@ -200,6 +201,8 @@ namespace MSServerMonitor
         public double DiskPercent { get; set; }
         public double DiskIoPercent { get; set; }
         public double NetMbps { get; set; }
+        public double NetDownMbps { get; set; }
+        public double NetUpMbps { get; set; }
         public double InternetLatencyMs { get; set; }
         public string LocalIps { get; set; }
         public string ActiveWan { get; set; }

@@ -275,6 +275,7 @@ namespace MSServerMonitor
         private NumericUpDown _numDiskWarn;
         private NumericUpDown _numDiskCrit;
         private NumericUpDown _numCertWarn;
+        private NumericUpDown _numDataCapGb;
         private CheckBox _chkTrayNotify;
         private CheckBox _chkMinClose;
         private CheckBox _chkAutostart;
@@ -294,7 +295,7 @@ namespace MSServerMonitor
 
             this.Text = "MS Server Monitor - Settings";
             this.FormBorderStyle = FormBorderStyle.None;
-            this.Size = new Size(504, 492);
+            this.Size = new Size(504, 526);
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
@@ -317,6 +318,7 @@ namespace MSServerMonitor
             _numDiskWarn = AddNum("Disk Warn Free (%):", cfg.DiskWarnPercentFree, 2, 50, ref y);
             _numDiskCrit = AddNum("Disk Crit Free (%):", cfg.DiskCritPercentFree, 1, 30, ref y);
             _numCertWarn = AddNum("Cert Warn Days:", cfg.CertWarnDays, 1, 90, ref y);
+            _numDataCapGb = AddNum("Monthly Data Cap (GB, 0=Off):", (int)Math.Round(cfg.MonthlyDataCapGb), 0, 100000, ref y);
 
             _chkTrayNotify = AddCheck("Show Tray Balloon Alerts on WARN/CRIT", cfg.EnableTrayNotifications, ref y);
             _chkMinClose = AddCheck("Minimize to System Tray on Close (X)", cfg.MinimizeToTrayOnClose, ref y);
@@ -361,6 +363,7 @@ namespace MSServerMonitor
             _cfg.DiskWarnPercentFree = (int)_numDiskWarn.Value;
             _cfg.DiskCritPercentFree = (int)_numDiskCrit.Value;
             _cfg.CertWarnDays = (int)_numCertWarn.Value;
+            _cfg.MonthlyDataCapGb = (double)_numDataCapGb.Value;
             _cfg.EnableTrayNotifications = _chkTrayNotify.Checked;
             _cfg.MinimizeToTrayOnClose = _chkMinClose.Checked;
 

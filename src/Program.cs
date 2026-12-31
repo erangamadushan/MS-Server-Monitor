@@ -50,6 +50,7 @@ namespace MSServerMonitor
 
             string configPath = ConfigManager.GetConfigPath(portable);
             MonitorConfig cfg = ConfigManager.Load(configPath);
+            DataUsageTracker.Initialize(Path.GetDirectoryName(configPath));
 
             if (scanLanMode)
             {
