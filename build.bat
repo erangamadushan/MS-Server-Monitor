@@ -18,12 +18,13 @@ echo [1/4] Building icon generator...
     "%ROOT%src\Models.cs" "%ROOT%src\IconHelper.cs" "%ROOT%tools\MakeIcon.cs"
 if errorlevel 1 exit /b 1
 
-"%ROOT%build\MakeIcon.exe" "%ROOT%assets\MSServerMonitor.ico"
+"%ROOT%build\MakeIcon.exe" "%ROOT%assets\MSServerMonitor.ico" "%ROOT%assets\ms-logo.png"
 if errorlevel 1 exit /b 1
 
 echo [2/4] Compiling MSServerMonitor.exe...
 "%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\MSServerMonitor.ico" ^
     /out:"%ROOT%dist\MSServerMonitor.exe" ^
+    /resource:"%ROOT%assets\ms-logo.png",ms-logo.png ^
     /r:System.dll ^
     /r:System.Core.dll ^
     /r:System.Drawing.dll ^
@@ -50,6 +51,7 @@ echo [3/4] Compiling MSServerMonitor-Setup.exe (embedded installer)...
     /r:System.Windows.Forms.dll ^
     /resource:"%ROOT%dist\MSServerMonitor.exe",MSServerMonitor.exe ^
     /resource:"%ROOT%assets\MSServerMonitor.ico",MSServerMonitor.ico ^
+    /resource:"%ROOT%assets\ms-logo.png",ms-logo.png ^
     "%ROOT%installer\SetupForm.cs"
 if errorlevel 1 exit /b 1
 

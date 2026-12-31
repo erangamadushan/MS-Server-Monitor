@@ -105,6 +105,7 @@ namespace MSServerMonitorSetup
         private Panel _headerPanel;
         private Label _lblStepTitle;
         private Label _lblStepSub;
+        private Image _logoImg;
 
         private Panel _page0;
         private Panel _page1;
@@ -152,6 +153,10 @@ namespace MSServerMonitorSetup
                 {
                     if (icoStream != null) this.Icon = new Icon(icoStream);
                 }
+                using (Stream pngStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ms-logo.png"))
+                {
+                    if (pngStream != null) _logoImg = Image.FromStream(pngStream);
+                }
             }
             catch { }
 
@@ -167,18 +172,26 @@ namespace MSServerMonitorSetup
             _headerPanel.Dock = DockStyle.Top;
             _headerPanel.Height = 76;
             _headerPanel.BackColor = Color.FromArgb(15, 23, 42);
+            _headerPanel.Paint += delegate(object s, PaintEventArgs e)
+            {
+                if (_logoImg != null)
+                {
+                    e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    e.Graphics.DrawImage(_logoImg, new Rectangle(18, 15, 44, 44));
+                }
+            };
 
             _lblStepTitle = new Label();
             _lblStepTitle.Font = new Font("Segoe UI Bold", 13.5f);
-            _lblStepTitle.ForeColor = Color.FromArgb(56, 189, 248);
+            _lblStepTitle.ForeColor = Color.FromArgb(249, 115, 22);
             _lblStepTitle.AutoSize = true;
-            _lblStepTitle.Location = new Point(22, 12);
+            _lblStepTitle.Location = new Point(72, 12);
 
             _lblStepSub = new Label();
             _lblStepSub.Font = new Font("Segoe UI", 9f);
             _lblStepSub.ForeColor = Color.FromArgb(148, 163, 184);
             _lblStepSub.AutoSize = true;
-            _lblStepSub.Location = new Point(24, 42);
+            _lblStepSub.Location = new Point(74, 42);
 
             _headerPanel.Controls.Add(_lblStepTitle);
             _headerPanel.Controls.Add(_lblStepSub);
@@ -212,7 +225,7 @@ namespace MSServerMonitorSetup
             _page0 = MakePage();
             Label lblWelcome = new Label();
             lblWelcome.Text =
-                "Welcome to the MS Server Monitor Setup Wizard (v2.1.0).\n\n" +
+                "Welcome to the MS Server Monitor Setup Wizard (v2.1.1).\n\n" +
                 "This wizard will install MS Server Monitor on this server so it automatically monitors:\n" +
                 "  • Windows License, RDS Licensing, Local SSL Certs & win-acme renewals\n" +
                 "  • TSplus / TSPrint / RDP Listeners & Active Sessions\n" +
@@ -528,7 +541,7 @@ namespace MSServerMonitorSetup
             using (RegistryKey uninst = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MSServerMonitor"))
             {
                 uninst.SetValue("DisplayName", "MS Server Monitor");
-                uninst.SetValue("DisplayVersion", "2.1.0");
+                uninst.SetValue("DisplayVersion", "2.1.1");
                 uninst.SetValue("Publisher", "MS");
                 uninst.SetValue("DisplayIcon", icoPath);
                 uninst.SetValue("InstallLocation", installDir);

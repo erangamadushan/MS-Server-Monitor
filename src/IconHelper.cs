@@ -3,14 +3,35 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Reflection;
 
 namespace MSServerMonitor
 {
     public static class IconHelper
     {
+        public static Bitmap LoadEmbeddedLogo(string fallbackPngPath)
+        {
+            try
+            {
+                Assembly asm = Assembly.GetExecutingAssembly();
+                using (Stream s = asm.GetManifestResourceStream("ms-logo.png"))
+                {
+                    if (s != null) return new Bitmap(s);
+                }
+            }
+            catch { }
+
+            if (!string.IsNullOrEmpty(fallbackPngPath) && File.Exists(fallbackPngPath))
+            {
+                try { return new Bitmap(fallbackPngPath); } catch { }
+            }
+            return null;
+        }
+
         public static Icon CreateStatusIcon(StatusLevel level)
         {
             Color accent;
+            bool showDot = true;
             switch (level)
             {
                 case StatusLevel.CRIT:
@@ -23,7 +44,7 @@ namespace MSServerMonitor
                     accent = Color.FromArgb(16, 185, 129);
                     break;
             }
-            using (Bitmap bmp = DrawLogoBitmap(32, accent))
+            using (Bitmap bmp = DrawLogoBitmap(32, accent, showDot, null))
             {
                 IntPtr hIcon = bmp.GetHicon();
                 try
@@ -40,58 +61,57 @@ namespace MSServerMonitor
             }
         }
 
-        public static Bitmap DrawLogoBitmap(int size, Color accent)
+        public static Bitmap DrawLogoBitmap(int size, Color statusColor, bool drawStatusDot, string fallbackPngPath)
         {
             Bitmap bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.Clear(Color.Transparent);
 
-                float pad = size * 0.08f;
+                float pad = size * 0.04f;
                 float w = size - pad * 2f;
                 float h = size - pad * 2f;
 
                 using (GraphicsPath path = CreateRoundedRect(new RectangleF(pad, pad, w, h), size * 0.22f))
                 {
-                    using (LinearGradientBrush bg = new LinearGradientBrush(
-                        new RectangleF(pad, pad, w, h),
-                        Color.FromArgb(15, 23, 42),
-                        Color.FromArgb(30, 41, 59),
-                        45f))
+                    using (SolidBrush bg = new SolidBrush(Color.FromArgb(13, 16, 22)))
                     {
                         g.FillPath(bg, path);
                     }
-                    using (Pen borderPen = new Pen(accent, Math.Max(1.5f, size * 0.07f)))
+                    using (Pen borderPen = new Pen(Color.FromArgb(55, 65, 81), Math.Max(1f, size * 0.04f)))
                     {
                         g.DrawPath(borderPen, path);
                     }
                 }
 
-                // Pulse heartbeat line inside
-                float midY = size * 0.54f;
-                PointF[] pts = new PointF[]
+                using (Bitmap logo = LoadEmbeddedLogo(fallbackPngPath))
                 {
-                    new PointF(size * 0.16f, midY),
-                    new PointF(size * 0.34f, midY),
-                    new PointF(size * 0.43f, size * 0.26f),
-                    new PointF(size * 0.54f, size * 0.74f),
-                    new PointF(size * 0.65f, size * 0.40f),
-                    new PointF(size * 0.72f, midY),
-                    new PointF(size * 0.84f, midY)
-                };
-                using (Pen pulsePen = new Pen(accent, Math.Max(1.8f, size * 0.085f)))
+                    if (logo != null)
+                    {
+                        float innerPad = size * 0.12f;
+                        g.DrawImage(logo, new RectangleF(innerPad, innerPad, size - innerPad * 2f, size - innerPad * 2f));
+                    }
+                }
+
+                if (drawStatusDot)
                 {
-                    pulsePen.LineJoin = LineJoin.Round;
-                    pulsePen.StartCap = LineCap.Round;
-                    pulsePen.EndCap = LineCap.Round;
-                    g.DrawLines(pulsePen, pts);
+                    float dotSize = Math.Max(7f, size * 0.30f);
+                    float dx = size - dotSize - size * 0.03f;
+                    float dy = size - dotSize - size * 0.03f;
+                    using (SolidBrush ring = new SolidBrush(Color.FromArgb(13, 16, 22)))
+                    using (SolidBrush dot = new SolidBrush(statusColor))
+                    {
+                        g.FillEllipse(ring, dx - 1.5f, dy - 1.5f, dotSize + 3f, dotSize + 3f);
+                        g.FillEllipse(dot, dx, dy, dotSize, dotSize);
+                    }
                 }
             }
             return bmp;
         }
 
-        public static void SaveIcoFile(string path)
+        public static void SaveIcoFile(string outIcoPath, string sourcePngPath)
         {
             int[] sizes = new int[] { 16, 32, 48, 256 };
             byte[][] pngData = new byte[sizes.Length][];
@@ -99,7 +119,7 @@ namespace MSServerMonitor
 
             for (int i = 0; i < sizes.Length; i++)
             {
-                using (Bitmap bmp = DrawLogoBitmap(sizes[i], accent))
+                using (Bitmap bmp = DrawLogoBitmap(sizes[i], accent, false, sourcePngPath))
                 using (MemoryStream ms = new MemoryStream())
                 {
                     bmp.Save(ms, ImageFormat.Png);
@@ -107,11 +127,11 @@ namespace MSServerMonitor
                 }
             }
 
-            using (FileStream fs = new FileStream(path, FileMode.Create, FileAccess.Write))
+            using (FileStream fs = new FileStream(outIcoPath, FileMode.Create, FileAccess.Write))
             using (BinaryWriter bw = new BinaryWriter(fs))
             {
-                bw.Write((ushort)0); // reserved
-                bw.Write((ushort)1); // icon type
+                bw.Write((ushort)0);
+                bw.Write((ushort)1);
                 bw.Write((ushort)sizes.Length);
 
                 int offset = 6 + (16 * sizes.Length);

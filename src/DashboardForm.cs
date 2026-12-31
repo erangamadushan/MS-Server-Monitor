@@ -194,24 +194,26 @@ namespace MSServerMonitor
             brand.Dock = DockStyle.Top;
             brand.Height = 60;
             brand.BackColor = Theme.Sidebar;
+            Bitmap brandLogo = IconHelper.LoadEmbeddedLogo(null);
             brand.Paint += delegate(object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                Rectangle box = new Rectangle(16, 14, 30, 30);
-                using (GraphicsPath gp = Theme.RoundedPath(box, 7))
-                using (SolidBrush br = new SolidBrush(Theme.Accent))
-                    e.Graphics.FillPath(br, gp);
-                using (Font bf = new Font("Segoe UI Bold", 10f))
-                using (SolidBrush wb = new SolidBrush(Color.White))
+                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                Rectangle box = new Rectangle(14, 11, 36, 36);
+                using (GraphicsPath gp = Theme.RoundedPath(box, 8))
+                using (SolidBrush br = new SolidBrush(Theme.Card))
+                using (Pen bp = new Pen(Theme.Border, 1f))
                 {
-                    StringFormat sf = new StringFormat();
-                    sf.Alignment = StringAlignment.Center;
-                    sf.LineAlignment = StringAlignment.Center;
-                    e.Graphics.DrawString("MS", bf, wb, box, sf);
+                    e.Graphics.FillPath(br, gp);
+                    e.Graphics.DrawPath(bp, gp);
+                }
+                if (brandLogo != null)
+                {
+                    e.Graphics.DrawImage(brandLogo, new Rectangle(17, 14, 30, 30));
                 }
                 using (Font tf = new Font("Segoe UI Semibold", 11.5f))
                 using (SolidBrush tb = new SolidBrush(Theme.TextPrimary))
-                    e.Graphics.DrawString("MS Monitor", tf, tb, 56, 18);
+                    e.Graphics.DrawString("MS Monitor", tf, tb, 58, 19);
             };
 
             // Bottom Host Card
