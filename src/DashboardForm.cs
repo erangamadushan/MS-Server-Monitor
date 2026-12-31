@@ -306,9 +306,9 @@ namespace MSServerMonitor
 
             FlowLayoutPanel winBtns = new FlowLayoutPanel();
             winBtns.Dock = DockStyle.Right;
-            winBtns.Width = 124;
+            winBtns.Width = 132;
             winBtns.FlowDirection = FlowDirection.RightToLeft;
-            winBtns.Padding = new Padding(0, 6, 12, 0);
+            winBtns.Padding = new Padding(0, 6, 16, 0);
             winBtns.BackColor = Theme.Sidebar;
 
             PillButton btnClose = new PillButton
@@ -391,6 +391,7 @@ namespace MSServerMonitor
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
                 Rectangle box = new Rectangle(14, 11, 36, 36);
                 using (GraphicsPath gp = Theme.RoundedPath(box, 8))
                 using (SolidBrush br = new SolidBrush(Theme.Card))
@@ -403,9 +404,9 @@ namespace MSServerMonitor
                 {
                     e.Graphics.DrawImage(brandLogo, new Rectangle(17, 14, 30, 30));
                 }
-                using (Font tf = new Font("Segoe UI Bold", 12f))
+                using (Font tf = new Font("Segoe UI", 12.5f, FontStyle.Bold))
                 using (SolidBrush tb = new SolidBrush(Theme.TextPrimary))
-                    e.Graphics.DrawString("MONITOR", tf, tb, 58, 19);
+                    e.Graphics.DrawString("MONITOR", tf, tb, 58, 17);
             };
 
             // Bottom Host Card
@@ -591,7 +592,7 @@ namespace MSServerMonitor
             rightFlow.Padding = new Padding(0, 11, 22, 0);
             rightFlow.WrapContents = false;
 
-            _btnBellTop = MakeTopBtn("🔔", Theme.Card, Theme.Border, Theme.TextMuted, 36);
+            _btnBellTop = MakeTopBtn("⚠", Theme.Card, Theme.Border, Theme.TextMuted, 36);
             _btnBellTop.CornerRadius = 16;
             _btnBellTop.Click += delegate { SwitchPage("Alerts"); };
 
@@ -988,15 +989,15 @@ namespace MSServerMonitor
             _gridRouter.Columns.Add("UL", "Upload ↑");
             _gridRouter.Columns.Add("TotData", "Total Data");
             _gridRouter.Columns.Add("Ping", "Latency");
-            _gridRouter.Columns["Status"].Width = 84;
-            _gridRouter.Columns["IP"].Width = 115;
-            _gridRouter.Columns["MAC"].Width = 136;
-            _gridRouter.Columns["Hostname"].Width = 165;
-            _gridRouter.Columns["Vendor"].Width = 120;
-            _gridRouter.Columns["Conn"].Width = 115;
-            _gridRouter.Columns["DL"].Width = 88;
-            _gridRouter.Columns["UL"].Width = 88;
-            _gridRouter.Columns["TotData"].Width = 92;
+            _gridRouter.Columns["Status"].Width = 76;
+            _gridRouter.Columns["IP"].Width = 108;
+            _gridRouter.Columns["MAC"].Width = 130;
+            _gridRouter.Columns["Hostname"].Width = 155;
+            _gridRouter.Columns["Vendor"].Width = 115;
+            _gridRouter.Columns["Conn"].Width = 130;
+            _gridRouter.Columns["DL"].Width = 78;
+            _gridRouter.Columns["UL"].Width = 78;
+            _gridRouter.Columns["TotData"].Width = 82;
             _gridRouter.Columns["Ping"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 
             ContextMenuStrip rctx = new ContextMenuStrip();

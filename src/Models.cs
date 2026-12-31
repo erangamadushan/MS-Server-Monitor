@@ -6,7 +6,7 @@ namespace MSServerMonitor
 {
     public static class AppInfo
     {
-        public const string Version = "2.6.4";
+        public const string Version = "2.7.0";
         public const string RepoSlug = "erangamadushan/MS-Server-Monitor";
     }
 

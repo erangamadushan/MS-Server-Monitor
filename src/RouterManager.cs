@@ -98,12 +98,12 @@ namespace MSServerMonitor
             }
             catch { }
 
-            // 2. Parallel ARP + Ping sweep across /24 using 32 bounded worker threads + Join (zero EventWaitHandle race)
+            // 2. Parallel ARP + Ping sweep across /24 using 64 bounded worker threads (~1.5s total)
             if (!string.IsNullOrEmpty(prefix))
             {
                 object sync = new object();
                 int nextHost = 0;
-                int workerCount = 32;
+                int workerCount = 64;
                 Thread[] workers = new Thread[workerCount];
 
                 for (int w = 0; w < workerCount; w++)
@@ -123,12 +123,12 @@ namespace MSServerMonitor
                                 long rtt = -1;
                                 if (string.IsNullOrEmpty(mac))
                                 {
-                                    rtt = QuickPing(targetIp, 250);
+                                    rtt = QuickPing(targetIp, 160);
                                     if (rtt >= 0) mac = ArpResolve(targetIp);
                                 }
                                 else
                                 {
-                                    rtt = QuickPing(targetIp, 250);
+                                    rtt = QuickPing(targetIp, 160);
                                 }
 
                                 if (!string.IsNullOrEmpty(mac) || rtt >= 0 || string.Equals(targetIp, gatewayIp, StringComparison.OrdinalIgnoreCase))
@@ -277,9 +277,13 @@ namespace MSServerMonitor
             if (!string.IsNullOrEmpty(nb)) return nb;
             try
             {
-                IPHostEntry he = Dns.GetHostEntry(ip);
-                if (he != null && !string.IsNullOrEmpty(he.HostName) && he.HostName != ip)
-                    return he.HostName;
+                IAsyncResult ar = Dns.BeginGetHostEntry(ip, null, null);
+                if (ar.AsyncWaitHandle.WaitOne(220, false))
+                {
+                    IPHostEntry he = Dns.EndGetHostEntry(ar);
+                    if (he != null && !string.IsNullOrEmpty(he.HostName) && he.HostName != ip)
+                        return he.HostName;
+                }
             }
             catch { }
             return "";
@@ -298,8 +302,8 @@ namespace MSServerMonitor
                 };
                 using (UdpClient udp = new UdpClient())
                 {
-                    udp.Client.ReceiveTimeout = 140;
-                    udp.Client.SendTimeout = 140;
+                    udp.Client.ReceiveTimeout = 90;
+                    udp.Client.SendTimeout = 90;
                     udp.Send(req, req.Length, ip, 137);
                     IPEndPoint ep = new IPEndPoint(IPAddress.Any, 0);
                     byte[] resp = udp.Receive(ref ep);

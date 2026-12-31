@@ -707,7 +707,7 @@ namespace MSServerMonitor
                 using (GraphicsPath bgp = Theme.RoundedPath(brRect, 9))
                 using (SolidBrush bbg = new SolidBrush(Theme.RedBg))
                 using (SolidBrush bfg = new SolidBrush(Theme.Red))
-                using (Font bf = new Font("Segoe UI Bold", 7.8f))
+                using (Font bf = new Font("Segoe UI", 7.8f, FontStyle.Bold))
                 {
                     g.FillPath(bbg, bgp);
                     StringFormat sf = new StringFormat();

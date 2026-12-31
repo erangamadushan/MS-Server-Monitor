@@ -234,7 +234,7 @@ namespace MSServerMonitorSetup
             _defaultDir = defaultDir;
             _alreadyInstalled = File.Exists(Path.Combine(defaultDir, "MSServerMonitor.exe"));
 
-            this.Text = "MS Server Monitor v2.6.4 - Setup";
+            this.Text = "MS Server Monitor v2.7.0 - Setup";
             this.FormBorderStyle = FormBorderStyle.None;
             this.AutoScaleMode = AutoScaleMode.Dpi;
             this.Size = new Size(588, 470);
@@ -303,7 +303,7 @@ namespace MSServerMonitorSetup
 
             _lblStepTitle = new Label();
             _lblStepTitle.UseMnemonic = false;
-            _lblStepTitle.Font = new Font("Segoe UI Bold", 13f);
+            _lblStepTitle.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
             _lblStepTitle.ForeColor = Color.FromArgb(249, 115, 22);
             _lblStepTitle.AutoSize = true;
             _lblStepTitle.Location = new Point(74, 14);
@@ -367,7 +367,7 @@ namespace MSServerMonitorSetup
             Label lblWelcome = new Label();
             lblWelcome.UseMnemonic = false;
             lblWelcome.Text =
-                "Welcome to the MS Server Monitor Setup Wizard (v2.6.4).\n\n" +
+                "Welcome to the MS Server Monitor Setup Wizard (v2.7.0).\n\n" +
                 "This wizard installs MS Server Monitor to automatically monitor:\n" +
                 "  • Windows License, RDS Licensing, Local SSL Certs & win-acme renewals\n" +
                 "  • TSplus / TSPrint / RDP Listeners & Active Sessions\n" +
@@ -720,7 +720,7 @@ namespace MSServerMonitorSetup
             using (RegistryKey uninst = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MSServerMonitor"))
             {
                 uninst.SetValue("DisplayName", "MS Server Monitor");
-                uninst.SetValue("DisplayVersion", "2.6.4");
+                uninst.SetValue("DisplayVersion", "2.7.0");
                 uninst.SetValue("Publisher", "MS");
                 uninst.SetValue("DisplayIcon", icoPath);
                 uninst.SetValue("InstallLocation", installDir);
