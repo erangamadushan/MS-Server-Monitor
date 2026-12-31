@@ -79,7 +79,7 @@ namespace MSServerMonitor
 
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new DashboardForm(cfg, configPath, minimized));
+                Application.Run(new DashboardForm(cfg, configPath, minimized, portable));
             }
             return 0;
         }

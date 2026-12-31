@@ -17,6 +17,7 @@ namespace MSServerMonitorSetup
         {
             bool silent = false;
             bool uninstall = false;
+            bool relaunch = false;
             string customDir = null;
 
             if (args != null)
@@ -27,6 +28,7 @@ namespace MSServerMonitorSetup
                     string low = a.ToLowerInvariant();
                     if (low == "/s" || low == "--silent" || low == "-s") silent = true;
                     else if (low == "/u" || low == "--uninstall") uninstall = true;
+                    else if (low == "/relaunch" || low == "--relaunch") relaunch = true;
                     else if (low.StartsWith("/d=")) customDir = a.Substring(3).Trim('"');
                 }
             }
@@ -68,7 +70,7 @@ namespace MSServerMonitorSetup
             {
                 try
                 {
-                    InstallerEngine.Install(defaultDir, true, true, true, false, null);
+                    InstallerEngine.Install(defaultDir, true, true, true, relaunch, null);
                     return 0;
                 }
                 catch (Exception ex)
@@ -137,7 +139,7 @@ namespace MSServerMonitorSetup
             _defaultDir = defaultDir;
             _alreadyInstalled = File.Exists(Path.Combine(defaultDir, "MSServerMonitor.exe"));
 
-            this.Text = "MS Server Monitor Setup Wizard";
+            this.Text = "MS Server Monitor v2.2 - Setup";
             this.Size = new Size(560, 440);
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
@@ -225,7 +227,7 @@ namespace MSServerMonitorSetup
             _page0 = MakePage();
             Label lblWelcome = new Label();
             lblWelcome.Text =
-                "Welcome to the MS Server Monitor Setup Wizard (v2.1.1).\n\n" +
+                "Welcome to the MS Server Monitor Setup Wizard (v2.2.0).\n\n" +
                 "This wizard will install MS Server Monitor on this server so it automatically monitors:\n" +
                 "  • Windows License, RDS Licensing, Local SSL Certs & win-acme renewals\n" +
                 "  • TSplus / TSPrint / RDP Listeners & Active Sessions\n" +
@@ -541,7 +543,7 @@ namespace MSServerMonitorSetup
             using (RegistryKey uninst = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MSServerMonitor"))
             {
                 uninst.SetValue("DisplayName", "MS Server Monitor");
-                uninst.SetValue("DisplayVersion", "2.1.1");
+                uninst.SetValue("DisplayVersion", "2.2.0");
                 uninst.SetValue("Publisher", "MS");
                 uninst.SetValue("DisplayIcon", icoPath);
                 uninst.SetValue("InstallLocation", installDir);

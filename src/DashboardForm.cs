@@ -15,6 +15,7 @@ namespace MSServerMonitor
 
         private MonitorConfig _cfg;
         private string _configPath;
+        private bool _portableMode;
         private MonitorSnapshot _lastSnap;
         private bool _isRefreshing;
         private bool _forceExit;
@@ -38,6 +39,7 @@ namespace MSServerMonitor
         private NavButton _navAlerts;
         private NavButton _navLogs;
         private NavButton _navPerf;
+        private NavButton _navUpdate;
         private Label _lblSideHost;
         private Label _lblSideSub;
 
@@ -46,6 +48,7 @@ namespace MSServerMonitor
         private Label _lblCountdown;
         private Button _btnAddTop;
         private Button _btnViewAlertsTop;
+        private Button _btnUpdateTop;
 
         // Hero
         private Label _lblHeroWelcome;
@@ -88,10 +91,11 @@ namespace MSServerMonitor
         private NotifyIcon _trayIcon;
         private System.Windows.Forms.Timer _timer;
 
-        public DashboardForm(MonitorConfig cfg, string configPath, bool startMinimized)
+        public DashboardForm(MonitorConfig cfg, string configPath, bool startMinimized, bool portableMode)
         {
             _cfg = cfg;
             _configPath = configPath;
+            _portableMode = portableMode;
             _countdown = cfg.RefreshIntervalSeconds;
 
             InitializeUi();
@@ -108,8 +112,9 @@ namespace MSServerMonitor
             _timer.Tick += OnTimerTick;
             _timer.Start();
 
-            AddLog(StatusLevel.INFO, "System", "MS Server Monitor started on " + Environment.MachineName);
+            AddLog(StatusLevel.INFO, "System", string.Format("MS Server Monitor v{0} started on {1}", AppInfo.Version, Environment.MachineName));
             TriggerRefreshAsync();
+            CheckUpdatesBackground();
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -137,7 +142,7 @@ namespace MSServerMonitor
 
         private void InitializeUi()
         {
-            this.Text = string.Format("MS Server Monitor - {0}", Environment.MachineName);
+            this.Text = string.Format("MS Server Monitor v{0} - {1}", AppInfo.Version, Environment.MachineName);
             this.Size = new Size(1340, 860);
             this.MinimumSize = new Size(1060, 680);
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -260,15 +265,18 @@ namespace MSServerMonitor
             // Bottom system section
             Panel sysWrap = new Panel();
             sysWrap.Dock = DockStyle.Bottom;
-            sysWrap.Height = 108;
+            sysWrap.Height = 146;
             sysWrap.BackColor = Theme.Sidebar;
 
             Label lblSys = MakeSideHeader("SYSTEM", 8);
-            NavButton navExport = MakeNav("Export Report", "⭳", 30);
+            _navUpdate = MakeNav("Check for Updates", "↑", 30);
+            _navUpdate.Click += OnUpdateClick;
+            NavButton navExport = MakeNav("Export Report", "⭳", 68);
             navExport.Click += OnExportClick;
-            NavButton navSettings = MakeNav("Settings", "⚙", 68);
+            NavButton navSettings = MakeNav("Settings", "⚙", 106);
             navSettings.Click += OnSettingsClick;
             sysWrap.Controls.Add(lblSys);
+            sysWrap.Controls.Add(_navUpdate);
             sysWrap.Controls.Add(navExport);
             sysWrap.Controls.Add(navSettings);
 
@@ -385,7 +393,7 @@ namespace MSServerMonitor
             // Right controls
             FlowLayoutPanel rightFlow = new FlowLayoutPanel();
             rightFlow.Dock = DockStyle.Right;
-            rightFlow.Width = 500;
+            rightFlow.Width = 590;
             rightFlow.FlowDirection = FlowDirection.RightToLeft;
             rightFlow.Padding = new Padding(0, 11, 22, 0);
             rightFlow.WrapContents = false;
@@ -395,6 +403,9 @@ namespace MSServerMonitor
 
             Button btnRefresh = MakeTopBtn("↻", Theme.Card, Theme.Border, Theme.TextMuted, 34);
             btnRefresh.Click += delegate { TriggerRefreshAsync(); };
+
+            _btnUpdateTop = MakeTopBtn("↑ Update", Theme.Card, Theme.Border, Theme.TextPrimary, 86);
+            _btnUpdateTop.Click += OnUpdateClick;
 
             _btnViewAlertsTop = MakeTopBtn("⚠ View Alerts", Theme.Card, Theme.Border, Theme.TextPrimary, 110);
             _btnViewAlertsTop.Click += delegate { SwitchPage("Alerts"); };
@@ -411,6 +422,7 @@ namespace MSServerMonitor
 
             rightFlow.Controls.Add(btnSettings);
             rightFlow.Controls.Add(btnRefresh);
+            rightFlow.Controls.Add(_btnUpdateTop);
             rightFlow.Controls.Add(_btnViewAlertsTop);
             rightFlow.Controls.Add(_btnAddTop);
             rightFlow.Controls.Add(_lblCountdown);
@@ -1366,6 +1378,39 @@ namespace MSServerMonitor
             ConfigManager.Save(_configPath, _cfg);
             AddLog(StatusLevel.OK, "Renewal", tr.Name + " -> " + tr.SourceEntry.ExpiryDate);
             TriggerRefreshAsync();
+        }
+
+        private void CheckUpdatesBackground()
+        {
+            Thread t = new Thread(delegate()
+            {
+                Thread.Sleep(2500);
+                ReleaseCheckResult res = AppUpdater.CheckLatest();
+                if (res != null && res.Success && res.UpdateAvailable && this.IsHandleCreated && !this.IsDisposed)
+                {
+                    try
+                    {
+                        this.BeginInvoke((MethodInvoker)delegate
+                        {
+                            _navUpdate.BadgeCount = 1;
+                            _navUpdate.Invalidate();
+                            _btnUpdateTop.Text = "↑ v" + res.LatestVersion;
+                            _btnUpdateTop.BackColor = Theme.GreenBg;
+                            _btnUpdateTop.FlatAppearance.BorderColor = Theme.Green;
+                            _btnUpdateTop.ForeColor = Theme.Green;
+                            AddLog(StatusLevel.INFO, "Updater", "New version available: v" + res.LatestVersion);
+                        });
+                    }
+                    catch { }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private void OnUpdateClick(object sender, EventArgs e)
+        {
+            AppUpdater.RunInteractiveUpdate(this, null, _portableMode);
         }
 
         private void OnSettingsClick(object sender, EventArgs e)

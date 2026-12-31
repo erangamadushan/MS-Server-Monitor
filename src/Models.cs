@@ -4,6 +4,12 @@ using System.Text;
 
 namespace MSServerMonitor
 {
+    public static class AppInfo
+    {
+        public const string Version = "2.2.0";
+        public const string RepoSlug = "erangamadushan/MS-Server-Monitor";
+    }
+
     public enum StatusLevel
     {
         OK = 0,
