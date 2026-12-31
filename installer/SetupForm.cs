@@ -80,7 +80,7 @@ namespace SVGServerMonitorSetup
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm(defaultDir));
+            Application.Run(new SetupWizardForm(defaultDir));
             return 0;
         }
 
@@ -96,22 +96,48 @@ namespace SVGServerMonitorSetup
         }
     }
 
-    public class SetupForm : Form
+    public class SetupWizardForm : Form
     {
+        private int _step = 0; // 0=Welcome, 1=Options, 2=Installing, 3=Finish
+        private string _defaultDir;
+        private bool _alreadyInstalled;
+
+        private Panel _headerPanel;
+        private Label _lblStepTitle;
+        private Label _lblStepSub;
+
+        private Panel _page0;
+        private Panel _page1;
+        private Panel _page2;
+        private Panel _page3;
+
+        // Page 1 controls
         private TextBox _txtDir;
         private CheckBox _chkDesktop;
         private CheckBox _chkStartMenu;
         private CheckBox _chkAutostart;
-        private CheckBox _chkLaunch;
+
+        // Page 2 controls
         private ProgressBar _progress;
-        private Label _lblStatus;
-        private Button _btnInstall;
+        private Label _lblInstallAction;
+        private TextBox _txtLog;
+
+        // Page 3 controls
+        private Label _lblFinishText;
+        private CheckBox _chkLaunchNow;
+
+        // Footer buttons
+        private Button _btnBack;
+        private Button _btnNext;
         private Button _btnCancel;
 
-        public SetupForm(string defaultDir)
+        public SetupWizardForm(string defaultDir)
         {
-            this.Text = "SVG Server Monitor v2.0 - Setup";
-            this.Size = new Size(540, 420);
+            _defaultDir = defaultDir;
+            _alreadyInstalled = File.Exists(Path.Combine(defaultDir, "SVGServerMonitor.exe"));
+
+            this.Text = "SVG Server Monitor Setup Wizard";
+            this.Size = new Size(560, 440);
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.MinimizeBox = true;
@@ -129,168 +155,289 @@ namespace SVGServerMonitorSetup
             }
             catch { }
 
-            Panel banner = new Panel();
-            banner.Dock = DockStyle.Top;
-            banner.Height = 76;
-            banner.BackColor = Color.FromArgb(15, 23, 42);
+            BuildHeader();
+            BuildFooter();
+            BuildPages();
+            ShowStep(0);
+        }
 
-            Label lblHead = new Label();
-            lblHead.Text = "SVG SERVER MONITOR";
-            lblHead.Font = new Font("Segoe UI Bold", 15f);
-            lblHead.ForeColor = Color.FromArgb(56, 189, 248);
-            lblHead.AutoSize = true;
-            lblHead.Location = new Point(20, 12);
+        private void BuildHeader()
+        {
+            _headerPanel = new Panel();
+            _headerPanel.Dock = DockStyle.Top;
+            _headerPanel.Height = 76;
+            _headerPanel.BackColor = Color.FromArgb(15, 23, 42);
 
-            Label lblSub = new Label();
-            lblSub.Text = string.Format("Universal Windows Server Health, License, SSL & Tunnel Monitor  |  Host: {0}", Environment.MachineName);
-            lblSub.Font = new Font("Segoe UI", 8.8f);
-            lblSub.ForeColor = Color.FromArgb(148, 163, 184);
-            lblSub.AutoSize = true;
-            lblSub.Location = new Point(22, 44);
+            _lblStepTitle = new Label();
+            _lblStepTitle.Font = new Font("Segoe UI Bold", 13.5f);
+            _lblStepTitle.ForeColor = Color.FromArgb(56, 189, 248);
+            _lblStepTitle.AutoSize = true;
+            _lblStepTitle.Location = new Point(22, 12);
 
-            banner.Controls.Add(lblHead);
-            banner.Controls.Add(lblSub);
-            this.Controls.Add(banner);
+            _lblStepSub = new Label();
+            _lblStepSub.Font = new Font("Segoe UI", 9f);
+            _lblStepSub.ForeColor = Color.FromArgb(148, 163, 184);
+            _lblStepSub.AutoSize = true;
+            _lblStepSub.Location = new Point(24, 42);
 
-            int y = 96;
+            _headerPanel.Controls.Add(_lblStepTitle);
+            _headerPanel.Controls.Add(_lblStepSub);
+            this.Controls.Add(_headerPanel);
+        }
+
+        private void BuildFooter()
+        {
+            Panel footer = new Panel();
+            footer.Dock = DockStyle.Bottom;
+            footer.Height = 58;
+            footer.BackColor = Color.FromArgb(15, 23, 42);
+
+            _btnBack = MakeBtn("< Back", 224, 12, 92, Color.FromArgb(51, 65, 85));
+            _btnNext = MakeBtn("Next >", 324, 12, 108, Color.FromArgb(14, 165, 233));
+            _btnCancel = MakeBtn("Cancel", 440, 12, 92, Color.FromArgb(51, 65, 85));
+
+            _btnBack.Click += delegate { if (_step == 1) ShowStep(0); };
+            _btnNext.Click += OnNextClick;
+            _btnCancel.Click += delegate { this.Close(); };
+
+            footer.Controls.Add(_btnBack);
+            footer.Controls.Add(_btnNext);
+            footer.Controls.Add(_btnCancel);
+            this.Controls.Add(footer);
+        }
+
+        private void BuildPages()
+        {
+            // Page 0: Welcome
+            _page0 = MakePage();
+            Label lblWelcome = new Label();
+            lblWelcome.Text =
+                "Welcome to the SVG Server Monitor Setup Wizard (v2.0.0).\n\n" +
+                "This wizard will install SVG Server Monitor on this server so it automatically monitors:\n" +
+                "  • Windows License, RDS Licensing, Local SSL Certs & win-acme renewals\n" +
+                "  • TSplus / TSPrint / RDP Listeners & Active Sessions\n" +
+                "  • FRP Tunnels (frpc.toml), No-IP DDNS & Custom TCP/HTTP/DNS endpoints\n" +
+                "  • Fixed Disks, SMART Predictive Failure, SQL Server & Auto-Start Services\n" +
+                "  • Windows Server Backup, Defender, AD/DNS/IIS & Network Link Speeds\n\n" +
+                string.Format("Target Machine: {0} ({1})\n", Environment.MachineName, Environment.OSVersion.VersionString) +
+                (_alreadyInstalled ? "Status: Existing installation detected (will upgrade & preserve config)." : "Status: Ready for fresh installation.");
+            lblWelcome.SetBounds(24, 18, 500, 230);
+            lblWelcome.ForeColor = Color.FromArgb(226, 232, 240);
+            _page0.Controls.Add(lblWelcome);
+
+            // Page 1: Destination & Options
+            _page1 = MakePage();
             Label lblDir = new Label();
-            lblDir.Text = "Install Location:";
+            lblDir.Text = "Destination Folder:";
             lblDir.ForeColor = Color.FromArgb(148, 163, 184);
-            lblDir.SetBounds(22, y, 120, 22);
-            this.Controls.Add(lblDir);
-            y += 24;
+            lblDir.SetBounds(24, 16, 200, 22);
+            _page1.Controls.Add(lblDir);
 
             _txtDir = new TextBox();
-            _txtDir.Text = defaultDir;
-            _txtDir.SetBounds(22, y, 405, 26);
+            _txtDir.Text = _defaultDir;
+            _txtDir.SetBounds(24, 40, 408, 26);
             _txtDir.BackColor = Color.FromArgb(30, 41, 59);
             _txtDir.ForeColor = Color.FromArgb(241, 245, 249);
-            this.Controls.Add(_txtDir);
+            _page1.Controls.Add(_txtDir);
 
-            Button btnBrowse = new Button();
-            btnBrowse.Text = "Browse...";
-            btnBrowse.SetBounds(434, y - 1, 80, 27);
-            btnBrowse.FlatStyle = FlatStyle.Flat;
-            btnBrowse.FlatAppearance.BorderSize = 0;
-            btnBrowse.BackColor = Color.FromArgb(51, 65, 85);
-            btnBrowse.ForeColor = Color.White;
+            Button btnBrowse = MakeBtn("Browse...", 440, 39, 86, Color.FromArgb(51, 65, 85));
+            btnBrowse.Height = 27;
             btnBrowse.Click += delegate
             {
                 using (FolderBrowserDialog fbd = new FolderBrowserDialog())
                 {
                     fbd.SelectedPath = _txtDir.Text;
                     if (fbd.ShowDialog(this) == DialogResult.OK)
-                    {
                         _txtDir.Text = Path.Combine(fbd.SelectedPath, "SVG Server Monitor");
-                    }
                 }
             };
-            this.Controls.Add(btnBrowse);
-            y += 40;
+            _page1.Controls.Add(btnBrowse);
 
-            _chkDesktop = MakeCheck("Create Desktop shortcut (SVG Server Monitor)", true, ref y);
-            _chkStartMenu = MakeCheck("Create Start Menu shortcut", true, ref y);
-            _chkAutostart = MakeCheck("Start automatically in System Tray on Windows logon", true, ref y);
-            _chkLaunch = MakeCheck("Launch SVG Server Monitor when setup finishes", true, ref y);
+            int y = 86;
+            _chkDesktop = MakeCheck(_page1, "Create Desktop shortcut (SVG Server Monitor)", true, ref y);
+            _chkStartMenu = MakeCheck(_page1, "Create Start Menu shortcuts & Apps and Features uninstaller", true, ref y);
+            _chkAutostart = MakeCheck(_page1, "Start automatically in System Tray at Windows logon", true, ref y);
 
-            y += 8;
+            Label lblData = new Label();
+            lblData.Text = "Per-server settings are stored safely in ProgramData\\SVG Server Monitor\\config.json.";
+            lblData.ForeColor = Color.FromArgb(148, 163, 184);
+            lblData.SetBounds(24, y + 10, 500, 24);
+            _page1.Controls.Add(lblData);
+
+            // Page 2: Installing
+            _page2 = MakePage();
+            _lblInstallAction = new Label();
+            _lblInstallAction.Text = "Preparing installation...";
+            _lblInstallAction.SetBounds(24, 18, 500, 24);
+            _lblInstallAction.ForeColor = Color.FromArgb(226, 232, 240);
+
             _progress = new ProgressBar();
-            _progress.SetBounds(22, y, 492, 18);
+            _progress.SetBounds(24, 48, 502, 22);
             _progress.Minimum = 0;
             _progress.Maximum = 100;
-            this.Controls.Add(_progress);
-            y += 24;
 
-            _lblStatus = new Label();
-            _lblStatus.Text = "Ready to install. Config will be stored in ProgramData\\SVG Server Monitor.";
-            _lblStatus.ForeColor = Color.FromArgb(148, 163, 184);
-            _lblStatus.SetBounds(22, y, 492, 22);
-            this.Controls.Add(_lblStatus);
-            y += 32;
+            _txtLog = new TextBox();
+            _txtLog.Multiline = true;
+            _txtLog.ReadOnly = true;
+            _txtLog.ScrollBars = ScrollBars.Vertical;
+            _txtLog.SetBounds(24, 84, 502, 168);
+            _txtLog.BackColor = Color.FromArgb(15, 23, 42);
+            _txtLog.ForeColor = Color.FromArgb(148, 163, 184);
+            _txtLog.Font = new Font("Consolas", 8.5f);
 
-            bool alreadyInstalled = File.Exists(Path.Combine(defaultDir, "SVGServerMonitor.exe"));
-            _btnInstall = new Button();
-            _btnInstall.Text = alreadyInstalled ? "Upgrade / Reinstall" : "Install";
-            _btnInstall.SetBounds(302, y, 130, 34);
-            _btnInstall.FlatStyle = FlatStyle.Flat;
-            _btnInstall.FlatAppearance.BorderSize = 0;
-            _btnInstall.BackColor = Color.FromArgb(14, 165, 233);
-            _btnInstall.ForeColor = Color.White;
-            _btnInstall.Font = new Font("Segoe UI Semibold", 9.5f);
-            _btnInstall.Cursor = Cursors.Hand;
-            _btnInstall.Click += OnInstallClick;
+            _page2.Controls.Add(_lblInstallAction);
+            _page2.Controls.Add(_progress);
+            _page2.Controls.Add(_txtLog);
 
-            _btnCancel = new Button();
-            _btnCancel.Text = "Close";
-            _btnCancel.SetBounds(438, y, 76, 34);
-            _btnCancel.FlatStyle = FlatStyle.Flat;
-            _btnCancel.FlatAppearance.BorderSize = 0;
-            _btnCancel.BackColor = Color.FromArgb(51, 65, 85);
-            _btnCancel.ForeColor = Color.White;
-            _btnCancel.Click += delegate { this.Close(); };
+            // Page 3: Finish
+            _page3 = MakePage();
+            _lblFinishText = new Label();
+            _lblFinishText.Text = "SVG Server Monitor has been installed on this server.\n\nClick Finish to close this wizard.";
+            _lblFinishText.SetBounds(24, 24, 500, 120);
+            _lblFinishText.ForeColor = Color.FromArgb(226, 232, 240);
 
-            this.Controls.Add(_btnInstall);
-            this.Controls.Add(_btnCancel);
+            _chkLaunchNow = new CheckBox();
+            _chkLaunchNow.Text = "Launch SVG Server Monitor now";
+            _chkLaunchNow.Checked = true;
+            _chkLaunchNow.SetBounds(24, 160, 320, 24);
+            _chkLaunchNow.ForeColor = Color.FromArgb(241, 245, 249);
+
+            _page3.Controls.Add(_lblFinishText);
+            _page3.Controls.Add(_chkLaunchNow);
+
+            this.Controls.Add(_page0);
+            this.Controls.Add(_page1);
+            this.Controls.Add(_page2);
+            this.Controls.Add(_page3);
         }
 
-        private CheckBox MakeCheck(string text, bool isChecked, ref int y)
+        private Panel MakePage()
         {
-            CheckBox cb = new CheckBox();
-            cb.Text = text;
-            cb.Checked = isChecked;
-            cb.SetBounds(22, y, 490, 24);
-            cb.ForeColor = this.ForeColor;
-            this.Controls.Add(cb);
-            y += 28;
-            return cb;
+            Panel p = new Panel();
+            p.Dock = DockStyle.Fill;
+            p.BackColor = Color.FromArgb(11, 17, 32);
+            p.Visible = false;
+            return p;
         }
 
-        private void OnInstallClick(object sender, EventArgs e)
+        private void ShowStep(int step)
         {
-            string targetDir = _txtDir.Text.Trim();
-            if (string.IsNullOrEmpty(targetDir))
+            _step = step;
+            _page0.Visible = (step == 0);
+            _page1.Visible = (step == 1);
+            _page2.Visible = (step == 2);
+            _page3.Visible = (step == 3);
+
+            if (step == 0)
             {
-                MessageBox.Show("Select a valid install folder.", "Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                _lblStepTitle.Text = "SVG SERVER MONITOR SETUP";
+                _lblStepSub.Text = "Step 1 of 4 — Welcome";
+                _btnBack.Enabled = false;
+                _btnNext.Enabled = true;
+                _btnNext.Text = "Next >";
+                _btnCancel.Enabled = true;
             }
+            else if (step == 1)
+            {
+                _lblStepTitle.Text = "INSTALLATION OPTIONS";
+                _lblStepSub.Text = "Step 2 of 4 — Choose install folder and shortcuts";
+                _btnBack.Enabled = true;
+                _btnNext.Enabled = true;
+                _btnNext.Text = _alreadyInstalled ? "Upgrade >" : "Install >";
+                _btnCancel.Enabled = true;
+            }
+            else if (step == 2)
+            {
+                _lblStepTitle.Text = "INSTALLING SVG SERVER MONITOR";
+                _lblStepSub.Text = "Step 3 of 4 — Extracting files and registering service";
+                _btnBack.Enabled = false;
+                _btnNext.Enabled = false;
+                _btnCancel.Enabled = false;
+            }
+            else if (step == 3)
+            {
+                _lblStepTitle.Text = "INSTALLATION COMPLETE";
+                _lblStepSub.Text = "Step 4 of 4 — Ready to monitor";
+                _btnBack.Enabled = false;
+                _btnNext.Enabled = true;
+                _btnNext.Text = "Finish";
+                _btnCancel.Enabled = false;
+            }
+        }
 
-            _btnInstall.Enabled = false;
-            _btnCancel.Enabled = false;
-            bool desk = _chkDesktop.Checked;
-            bool start = _chkStartMenu.Checked;
-            bool auto = _chkAutostart.Checked;
-            bool launch = _chkLaunch.Checked;
+        private void OnNextClick(object sender, EventArgs e)
+        {
+            if (_step == 0)
+            {
+                ShowStep(1);
+            }
+            else if (_step == 1)
+            {
+                string dir = _txtDir.Text.Trim();
+                if (string.IsNullOrEmpty(dir))
+                {
+                    MessageBox.Show("Select a valid destination folder.", "Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                RunInstall(dir, _chkDesktop.Checked, _chkStartMenu.Checked, _chkAutostart.Checked);
+            }
+            else if (_step == 3)
+            {
+                if (_chkLaunchNow.Checked)
+                {
+                    string exe = Path.Combine(_txtDir.Text.Trim(), "SVGServerMonitor.exe");
+                    if (File.Exists(exe))
+                    {
+                        try
+                        {
+                            ProcessStartInfo psi = new ProcessStartInfo(exe);
+                            psi.WorkingDirectory = Path.GetDirectoryName(exe);
+                            psi.UseShellExecute = true;
+                            Process.Start(psi);
+                        }
+                        catch { }
+                    }
+                }
+                this.Close();
+            }
+        }
+
+        private void RunInstall(string dir, bool desk, bool startMenu, bool autostart)
+        {
+            ShowStep(2);
+            _txtLog.Clear();
 
             Thread t = new Thread(delegate()
             {
                 try
                 {
-                    InstallerEngine.Install(targetDir, desk, start, auto, launch, delegate(int pct, string msg)
+                    InstallerEngine.Install(dir, desk, startMenu, autostart, false, delegate(int pct, string msg)
                     {
                         this.BeginInvoke((MethodInvoker)delegate
                         {
                             _progress.Value = Math.Max(0, Math.Min(100, pct));
-                            _lblStatus.Text = msg;
+                            _lblInstallAction.Text = msg;
+                            _txtLog.AppendText(string.Format("[{0,3}%] {1}\r\n", pct, msg));
                         });
                     });
 
                     this.BeginInvoke((MethodInvoker)delegate
                     {
                         _progress.Value = 100;
-                        _lblStatus.Text = "Installation completed successfully!";
-                        _btnCancel.Enabled = true;
-                        MessageBox.Show("SVG Server Monitor has been installed successfully!",
-                            "Setup Complete", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        this.Close();
+                        _lblFinishText.Text = string.Format(
+                            "SVG Server Monitor has been installed to:\n{0}\n\n" +
+                            "You can uninstall anytime from Windows Apps & Features or the Start Menu.\n" +
+                            "Click Finish to exit the wizard.", dir);
+                        ShowStep(3);
                     });
                 }
                 catch (Exception ex)
                 {
                     this.BeginInvoke((MethodInvoker)delegate
                     {
-                        _btnInstall.Enabled = true;
+                        _lblInstallAction.Text = "Error: " + ex.Message;
+                        _txtLog.AppendText("[ERR ] " + ex.Message + "\r\n");
                         _btnCancel.Enabled = true;
-                        _lblStatus.Text = "Failed: " + ex.Message;
                         MessageBox.Show("Installation failed:\n" + ex.Message, "Setup Error",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
                     });
@@ -298,6 +445,32 @@ namespace SVGServerMonitorSetup
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        private CheckBox MakeCheck(Panel parent, string text, bool isChecked, ref int y)
+        {
+            CheckBox cb = new CheckBox();
+            cb.Text = text;
+            cb.Checked = isChecked;
+            cb.SetBounds(24, y, 495, 24);
+            cb.ForeColor = this.ForeColor;
+            parent.Controls.Add(cb);
+            y += 30;
+            return cb;
+        }
+
+        private Button MakeBtn(string text, int x, int y, int w, Color bg)
+        {
+            Button b = new Button();
+            b.Text = text;
+            b.SetBounds(x, y, w, 32);
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderSize = 0;
+            b.BackColor = bg;
+            b.ForeColor = Color.White;
+            b.Font = new Font("Segoe UI Semibold", 9.2f);
+            b.Cursor = Cursors.Hand;
+            return b;
         }
     }
 
@@ -308,18 +481,18 @@ namespace SVGServerMonitorSetup
         public static void Install(string installDir, bool desktopShortcut, bool startMenuShortcut,
             bool autoStart, bool launchAfter, ProgressCallback cb)
         {
-            Report(cb, 10, "Stopping any running SVGServerMonitor instances...");
+            Report(cb, 10, "Checking for running SVGServerMonitor instances...");
             foreach (Process p in Process.GetProcessesByName("SVGServerMonitor"))
             {
                 try { p.Kill(); p.WaitForExit(3000); } catch { }
             }
-            Thread.Sleep(300);
+            Thread.Sleep(250);
 
-            Report(cb, 25, "Creating installation directory...");
+            Report(cb, 25, "Creating installation directory: " + installDir);
             if (!Directory.Exists(installDir))
                 Directory.CreateDirectory(installDir);
 
-            Report(cb, 45, "Extracting SVGServerMonitor.exe and icon...");
+            Report(cb, 45, "Extracting SVGServerMonitor.exe and SVGServerMonitor.ico...");
             string exePath = Path.Combine(installDir, "SVGServerMonitor.exe");
             string icoPath = Path.Combine(installDir, "SVGServerMonitor.ico");
             ExtractResource("SVGServerMonitor.exe", exePath);
@@ -342,7 +515,7 @@ namespace SVGServerMonitorSetup
                 CreateShortcut(Path.Combine(startDir, "Uninstall SVG Server Monitor.lnk"), exePath, "--uninstall", icoPath, installDir, "Uninstall SVG Server Monitor");
             }
 
-            Report(cb, 80, "Configuring startup and Apps & Features registration...");
+            Report(cb, 82, "Registering startup & Apps & Features entry...");
             using (RegistryKey runKey = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
             {
                 if (runKey != null)
@@ -366,13 +539,12 @@ namespace SVGServerMonitorSetup
                 uninst.SetValue("EstimatedSize", (int)Math.Max(100, exeSizeKb), RegistryValueKind.DWord);
             }
 
-            // Ensure ProgramData folder exists
             string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SVG Server Monitor");
             if (!Directory.Exists(dataDir)) Directory.CreateDirectory(dataDir);
 
+            Report(cb, 100, "Done!");
             if (launchAfter)
             {
-                Report(cb, 95, "Launching SVG Server Monitor...");
                 ProcessStartInfo psi = new ProcessStartInfo(exePath);
                 psi.WorkingDirectory = installDir;
                 psi.UseShellExecute = true;
