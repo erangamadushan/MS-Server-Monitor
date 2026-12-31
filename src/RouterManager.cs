@@ -450,34 +450,96 @@ namespace MSServerMonitor
 
                 string baseUrl = "http://" + router.GatewayIp;
                 string devHtml = HttpGetCookies(baseUrl + "/html/bbsp/common/GetLanUserDevInfo.asp", cookies, null);
-                if (string.IsNullOrEmpty(devHtml)) return;
-
-                foreach (Match m in Regex.Matches(devHtml, @"new\s+USERDevice(?:New)?\s*\(([^;]+)\)", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+                if (!string.IsNullOrEmpty(devHtml))
                 {
-                    List<string> args = ParseJsStringArgs(m.Groups[1].Value);
-                    if (args.Count < 7) continue;
-                    string ip = args[1];
-                    string mac = args[2].ToUpperInvariant();
-                    string portType = args[3];
-                    string portId = args[4];
-                    string host = args.Count > 5 ? args[5] : "";
-                    string devStatus = args.Count > 8 ? args[8] : "Online";
+                    foreach (Match m in Regex.Matches(devHtml, @"new\s+USERDevice(?:New)?\s*\(([^)]+)\)", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+                    {
+                        List<string> args = ParseJsStringArgs(m.Groups[1].Value);
+                        if (args.Count < 10) continue;
+                        string ip = UnescapeJsHex(args[1]);
+                        string mac = UnescapeJsHex(args[2]).ToUpperInvariant();
+                        string portId = UnescapeJsHex(args[3]);
+                        string devStatus = UnescapeJsHex(args[6]);
+                        string portType = UnescapeJsHex(args[7]);
+                        string host = UnescapeJsHex(args[9]);
+                        if (host == "--") host = "";
 
-                    if (string.IsNullOrEmpty(ip) && string.IsNullOrEmpty(mac)) continue;
-                    if (string.Equals(devStatus, "Offline", StringComparison.OrdinalIgnoreCase) && !devices.ContainsKey(ip)) continue;
+                        if (string.IsNullOrEmpty(ip) || ip == "--") continue;
+                        if (string.Equals(devStatus, "Offline", StringComparison.OrdinalIgnoreCase) && !devices.ContainsKey(ip)) continue;
 
-                    LanDevice dev = !string.IsNullOrEmpty(ip) && devices.ContainsKey(ip)
-                        ? devices[ip]
-                        : new LanDevice { IpAddress = ip, LatencyMs = "Router" };
-                    if (!string.IsNullOrEmpty(mac)) dev.MacAddress = mac;
-                    if (!string.IsNullOrEmpty(host)) dev.Hostname = host;
-                    dev.Vendor = LookupVendor(dev.MacAddress);
-                    string pLabel = string.IsNullOrEmpty(portId) ? portType : (portType + " / " + portId);
-                    if (!dev.IsGateway && !dev.IsLocalHost) dev.ConnectionType = pLabel;
-                    dev.Source = "Huawei ONT";
-                    if (string.IsNullOrEmpty(dev.Status)) dev.Status = "Online";
-                    if (!string.IsNullOrEmpty(ip)) devices[ip] = dev;
+                        LanDevice dev = devices.ContainsKey(ip)
+                            ? devices[ip]
+                            : new LanDevice { IpAddress = ip, LatencyMs = "Router" };
+                        if (!string.IsNullOrEmpty(mac)) dev.MacAddress = mac;
+                        if (!string.IsNullOrEmpty(host) && (string.IsNullOrEmpty(dev.Hostname) || dev.Hostname == "-"))
+                            dev.Hostname = host;
+                        dev.Vendor = LookupVendor(dev.MacAddress);
+
+                        string pLabel = portType == "WIFI"
+                            ? (portId == "SSID5" ? "Wi-Fi 5G" : (portId == "SSID1" ? "Wi-Fi 2.4G" : "Wi-Fi (" + portId + ")"))
+                            : (string.IsNullOrEmpty(portId) || portId == "--" ? "LAN / Ethernet" : "ETH (" + portId + ")");
+                        if (!dev.IsGateway && !dev.IsLocalHost) dev.ConnectionType = pLabel;
+                        dev.Source = "Huawei ONT";
+                        if (string.IsNullOrEmpty(dev.Status)) dev.Status = "Online";
+                        devices[ip] = dev;
+                    }
                 }
+
+                // Enrich Wi-Fi devices with exact RSSI and link rate (RxRate/TxRate Mbps)
+                try
+                {
+                    string staHtml = HttpGetCookies(baseUrl + "/html/amp/wlaninfo/getassociateddeviceinfo.asp", cookies, null);
+                    if (!string.IsNullOrEmpty(staHtml))
+                    {
+                        foreach (Match m in Regex.Matches(staHtml, @"new\s+stAssociatedDevice\s*\(([^)]+)\)", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+                        {
+                            List<string> args = ParseJsStringArgs(m.Groups[1].Value);
+                            if (args.Count < 15) continue;
+                            string mac = UnescapeJsHex(args[1]).ToUpperInvariant();
+                            string rxRate = UnescapeJsHex(args[3]);
+                            string txRate = UnescapeJsHex(args[4]);
+                            string rssi = UnescapeJsHex(args[5]);
+                            string ip = UnescapeJsHex(args[13]);
+                            string desc = UnescapeJsHex(args[14]);
+
+                            LanDevice target = FindByIpOrMac(devices, ip, mac);
+                            if (target != null)
+                            {
+                                if (!string.IsNullOrEmpty(desc) && (string.IsNullOrEmpty(target.Hostname) || target.Hostname == "-"))
+                                    target.Hostname = desc;
+                                if (!string.IsNullOrEmpty(rssi))
+                                    target.ConnectionType = target.ConnectionType + " (" + rssi + " dBm)";
+                                if (!string.IsNullOrEmpty(rxRate) && !string.IsNullOrEmpty(txRate))
+                                    target.LatencyMs = string.Format("{0} ({1}/{2}M)", target.LatencyMs, rxRate, txRate);
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                // Check router MAC filter list for already-blocked MACs
+                try
+                {
+                    string mfHtml = HttpGetCookies(baseUrl + "/html/bbsp/macfilter/macfilter.asp", cookies, null);
+                    if (!string.IsNullOrEmpty(mfHtml))
+                    {
+                        foreach (Match m in Regex.Matches(mfHtml, @"new\s+stMacFilter\s*\(([^)]+)\)", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+                        {
+                            List<string> args = ParseJsStringArgs(m.Groups[1].Value);
+                            if (args.Count < 2) continue;
+                            string domain = UnescapeJsHex(args[0]);
+                            string mac = UnescapeJsHex(args[1]).ToUpperInvariant();
+                            LanDevice target = FindByIpOrMac(devices, "", mac);
+                            if (target != null)
+                            {
+                                target.IsBlocked = true;
+                                target.Status = "Blocked";
+                                target.RouterRuleId = domain;
+                            }
+                        }
+                    }
+                }
+                catch { }
             }
             catch { }
         }
@@ -669,13 +731,35 @@ namespace MSServerMonitor
             message = "";
             if (dev == null || string.IsNullOrEmpty(dev.IpAddress)) return false;
 
+            if (router != null && string.Equals(router.RouterType, "HuaweiONT", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrEmpty(dev.RouterRuleId))
+            {
+                try
+                {
+                    CookieContainer cookies = HuaweiOntLogin(router);
+                    if (cookies != null)
+                    {
+                        string baseUrl = "http://" + router.GatewayIp;
+                        string mfHtml = HttpGetCookies(baseUrl + "/html/bbsp/macfilter/macfilter.asp", cookies, null);
+                        Match mTok = Regex.Match(mfHtml ?? "", "id=\"onttoken\"[^>]*value=\"([^\"]+)\"", RegexOptions.IgnoreCase);
+                        if (mTok.Success)
+                        {
+                            string form = string.Format("{0}=&x.X_HW_Token={1}",
+                                Uri.EscapeDataString(dev.RouterRuleId), Uri.EscapeDataString(mTok.Groups[1].Value));
+                            HttpPostCookies(baseUrl + "/html/bbsp/macfilter/del.cgi?RequestFile=html/bbsp/macfilter/macfilter.asp", cookies, form);
+                        }
+                    }
+                }
+                catch { }
+            }
+
             RunNetshFirewall(string.Format("advfirewall firewall delete rule name=\"MSMonitor-Block-{0}\"", dev.IpAddress));
             RunNetshFirewall(string.Format("advfirewall firewall delete rule name=\"MSMonitor-Block-{0}-Out\"", dev.IpAddress));
 
             if (cfg.LocalBlockedIps != null) cfg.LocalBlockedIps.Remove(dev.IpAddress);
             if (!string.IsNullOrEmpty(configPath)) ConfigManager.Save(configPath, cfg);
 
-            message = string.Format("Unblocked {0} on local server firewall.", dev.IpAddress);
+            message = string.Format("Unblocked {0}.", dev.IpAddress);
             return true;
         }
 
@@ -770,6 +854,16 @@ namespace MSServerMonitor
             foreach (Match m in Regex.Matches(raw ?? "", "\"([^\"]*)\""))
                 list.Add(m.Groups[1].Value);
             return list;
+        }
+
+        private static string UnescapeJsHex(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return Regex.Replace(s, @"\\x([0-9a-fA-F]{2})", delegate(Match m)
+            {
+                int val = Convert.ToInt32(m.Groups[1].Value, 16);
+                return ((char)val).ToString();
+            });
         }
 
         private static string HttpPostCookies(string url, CookieContainer cookies, string formBody)
