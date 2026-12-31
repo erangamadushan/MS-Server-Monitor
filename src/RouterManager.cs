@@ -31,6 +31,10 @@ namespace MSServerMonitor
                     if (ni.OperationalStatus != OperationalStatus.Up) continue;
                     if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
                         ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    string nl = (ni.Name + " " + ni.Description).ToLowerInvariant();
+                    if (nl.Contains("radmin") || nl.Contains("vmware") || nl.Contains("virtualbox") ||
+                        nl.Contains("tailscale") || nl.Contains("zerotier") || nl.Contains("hyper-v") ||
+                        nl.Contains("tap-windows") || nl.Contains("vpn")) continue;
                     foreach (GatewayIPAddressInformation gw in ni.GetIPProperties().GatewayAddresses)
                     {
                         if (gw.Address.AddressFamily != AddressFamily.InterNetwork) continue;
