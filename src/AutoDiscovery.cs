@@ -15,7 +15,7 @@ using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using Microsoft.Win32;
 
-namespace SVGServerMonitor
+namespace MSServerMonitor
 {
     public static class AutoDiscovery
     {

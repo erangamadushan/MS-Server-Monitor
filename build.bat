@@ -18,12 +18,12 @@ echo [1/4] Building icon generator...
     "%ROOT%src\Models.cs" "%ROOT%src\IconHelper.cs" "%ROOT%tools\MakeIcon.cs"
 if errorlevel 1 exit /b 1
 
-"%ROOT%build\MakeIcon.exe" "%ROOT%assets\SVGServerMonitor.ico"
+"%ROOT%build\MakeIcon.exe" "%ROOT%assets\MSServerMonitor.ico"
 if errorlevel 1 exit /b 1
 
-echo [2/4] Compiling SVGServerMonitor.exe...
-"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\SVGServerMonitor.ico" ^
-    /out:"%ROOT%dist\SVGServerMonitor.exe" ^
+echo [2/4] Compiling MSServerMonitor.exe...
+"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\MSServerMonitor.ico" ^
+    /out:"%ROOT%dist\MSServerMonitor.exe" ^
     /r:System.dll ^
     /r:System.Core.dll ^
     /r:System.Drawing.dll ^
@@ -41,14 +41,14 @@ echo [2/4] Compiling SVGServerMonitor.exe...
     "%ROOT%src\Program.cs"
 if errorlevel 1 exit /b 1
 
-echo [3/4] Compiling SVGServerMonitor-Setup.exe (embedded installer)...
-"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\SVGServerMonitor.ico" ^
-    /out:"%ROOT%dist\SVGServerMonitor-Setup.exe" ^
+echo [3/4] Compiling MSServerMonitor-Setup.exe (embedded installer)...
+"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\MSServerMonitor.ico" ^
+    /out:"%ROOT%dist\MSServerMonitor-Setup.exe" ^
     /r:System.dll ^
     /r:System.Drawing.dll ^
     /r:System.Windows.Forms.dll ^
-    /resource:"%ROOT%dist\SVGServerMonitor.exe",SVGServerMonitor.exe ^
-    /resource:"%ROOT%assets\SVGServerMonitor.ico",SVGServerMonitor.ico ^
+    /resource:"%ROOT%dist\MSServerMonitor.exe",MSServerMonitor.exe ^
+    /resource:"%ROOT%assets\MSServerMonitor.ico",MSServerMonitor.ico ^
     "%ROOT%installer\SetupForm.cs"
 if errorlevel 1 exit /b 1
 

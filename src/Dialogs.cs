@@ -6,7 +6,7 @@ using System.IO;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace SVGServerMonitor
+namespace MSServerMonitor
 {
     public class ServiceEditDialog : Form
     {
@@ -269,7 +269,7 @@ namespace SVGServerMonitor
             _cfg = cfg;
             _configPath = configPath;
 
-            this.Text = "SVG Server Monitor - Settings";
+            this.Text = "MS Server Monitor - Settings";
             this.Size = new Size(500, 460);
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
@@ -352,11 +352,11 @@ namespace SVGServerMonitor
             {
                 using (RegistryKey rk = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", false))
                 {
-                    if (rk != null && rk.GetValue("SVGServerMonitor") != null) return true;
+                    if (rk != null && rk.GetValue("MSServerMonitor") != null) return true;
                 }
                 using (RegistryKey rk = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", false))
                 {
-                    if (rk != null && rk.GetValue("SVGServerMonitor") != null) return true;
+                    if (rk != null && rk.GetValue("MSServerMonitor") != null) return true;
                 }
             }
             catch { }
@@ -374,8 +374,8 @@ namespace SVGServerMonitor
                 {
                     if (rk != null)
                     {
-                        if (enable) rk.SetValue("SVGServerMonitor", cmd);
-                        else rk.DeleteValue("SVGServerMonitor", false);
+                        if (enable) rk.SetValue("MSServerMonitor", cmd);
+                        else rk.DeleteValue("MSServerMonitor", false);
                         saved = true;
                     }
                 }
@@ -390,8 +390,8 @@ namespace SVGServerMonitor
                     {
                         if (rk != null)
                         {
-                            if (enable) rk.SetValue("SVGServerMonitor", cmd);
-                            else rk.DeleteValue("SVGServerMonitor", false);
+                            if (enable) rk.SetValue("MSServerMonitor", cmd);
+                            else rk.DeleteValue("MSServerMonitor", false);
                         }
                     }
                 }

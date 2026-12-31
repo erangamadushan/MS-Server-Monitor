@@ -8,7 +8,7 @@ using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace SVGServerMonitor
+namespace MSServerMonitor
 {
     internal static class Program
     {
@@ -67,7 +67,7 @@ namespace SVGServerMonitor
             }
 
             bool createdNew;
-            using (Mutex mutex = new Mutex(true, @"Global\SVGServerMonitor_SingleInstance", out createdNew))
+            using (Mutex mutex = new Mutex(true, @"Global\MSServerMonitor_SingleInstance", out createdNew))
             {
                 if (!createdNew)
                 {
@@ -85,7 +85,7 @@ namespace SVGServerMonitor
         private static void PrintCliReport(MonitorSnapshot snap, string configPath)
         {
             Console.WriteLine("======================================================================");
-            Console.WriteLine(string.Format("SVG SERVER MONITOR | {0} | {1}", snap.Host.Hostname, snap.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")));
+            Console.WriteLine(string.Format("MS SERVER MONITOR | {0} | {1}", snap.Host.Hostname, snap.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")));
             Console.WriteLine(string.Format("OS: {0} | {1} | Up: {2}", snap.Host.OsName, snap.Host.DomainOrWorkgroup, snap.Host.Uptime));
             Console.WriteLine(string.Format("CPU: {0} | RAM: {1} | IP: {2}", snap.Host.CpuUsage, snap.Host.RamUsage, snap.Host.LocalIps));
             Console.WriteLine(string.Format("Config: {0}", configPath));
@@ -137,8 +137,8 @@ namespace SVGServerMonitor
             if (!silent)
             {
                 DialogResult dr = MessageBox.Show(
-                    "Uninstall SVG Server Monitor from this server?\n\nYour custom config in ProgramData can be kept or removed next.",
-                    "Uninstall SVG Server Monitor",
+                    "Uninstall MS Server Monitor from this server?\n\nYour custom config in ProgramData can be kept or removed next.",
+                    "Uninstall MS Server Monitor",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question);
                 if (dr != DialogResult.Yes) return 0;
@@ -148,7 +148,7 @@ namespace SVGServerMonitor
             if (!silent)
             {
                 DialogResult drData = MessageBox.Show(
-                    "Also delete saved monitor configuration (ProgramData\\SVG Server Monitor)?",
+                    "Also delete saved monitor configuration (ProgramData\\MS Server Monitor)?",
                     "Remove Configuration?",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Question);
@@ -157,7 +157,7 @@ namespace SVGServerMonitor
 
             // Kill running instances (except self)
             int myPid = Process.GetCurrentProcess().Id;
-            foreach (Process p in Process.GetProcessesByName("SVGServerMonitor"))
+            foreach (Process p in Process.GetProcessesByName("MSServerMonitor"))
             {
                 if (p.Id != myPid)
                 {
@@ -170,7 +170,7 @@ namespace SVGServerMonitor
             {
                 using (RegistryKey rk = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
                 {
-                    if (rk != null) rk.DeleteValue("SVGServerMonitor", false);
+                    if (rk != null) rk.DeleteValue("MSServerMonitor", false);
                 }
             }
             catch { }
@@ -178,7 +178,7 @@ namespace SVGServerMonitor
             {
                 using (RegistryKey rk = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
                 {
-                    if (rk != null) rk.DeleteValue("SVGServerMonitor", false);
+                    if (rk != null) rk.DeleteValue("MSServerMonitor", false);
                 }
             }
             catch { }
@@ -186,19 +186,19 @@ namespace SVGServerMonitor
             // Remove Uninstall entry
             try
             {
-                Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SVGServerMonitor", false);
+                Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MSServerMonitor", false);
             }
             catch { }
 
             // Remove Desktop and Start Menu shortcuts
-            TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "SVG Server Monitor.lnk"));
-            TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "SVG Server Monitor.lnk"));
-            string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), @"Programs\SVG Server Monitor");
+            TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "MS Server Monitor.lnk"));
+            TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "MS Server Monitor.lnk"));
+            string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), @"Programs\MS Server Monitor");
             try { if (Directory.Exists(startDir)) Directory.Delete(startDir, true); } catch { }
 
             if (removeData)
             {
-                string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SVG Server Monitor");
+                string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MS Server Monitor");
                 try { if (Directory.Exists(dataDir)) Directory.Delete(dataDir, true); } catch { }
             }
 
@@ -216,7 +216,7 @@ namespace SVGServerMonitor
 
             if (!silent)
             {
-                MessageBox.Show("SVG Server Monitor has been uninstalled.", "Uninstall Complete",
+                MessageBox.Show("MS Server Monitor has been uninstalled.", "Uninstall Complete",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             return 0;

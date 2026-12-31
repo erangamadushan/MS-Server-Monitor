@@ -9,7 +9,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using System.ServiceProcess;
 
-namespace SVGServerMonitor
+namespace MSServerMonitor
 {
     public static class ProbeRunner
     {
@@ -271,7 +271,7 @@ namespace SVGServerMonitor
                 req.Timeout = timeoutMs;
                 req.ReadWriteTimeout = timeoutMs;
                 req.AllowAutoRedirect = true;
-                req.UserAgent = "SVGServerMonitor/1.0";
+                req.UserAgent = "MSServerMonitor/1.0";
                 req.ServerCertificateValidationCallback = delegate(object sender, X509Certificate cert, X509Chain chain, SslPolicyErrors sslErrors)
                 {
                     if (cert != null)

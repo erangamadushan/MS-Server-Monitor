@@ -8,7 +8,7 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace SVGServerMonitorSetup
+namespace MSServerMonitorSetup
 {
     internal static class SetupProgram
     {
@@ -44,19 +44,19 @@ namespace SVGServerMonitorSetup
                 catch
                 {
                     if (!silent)
-                        MessageBox.Show("Administrator privileges are required to install SVG Server Monitor.",
-                            "SVG Server Monitor Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        MessageBox.Show("Administrator privileges are required to install MS Server Monitor.",
+                            "MS Server Monitor Setup", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
                 return 0;
             }
 
             string defaultDir = !string.IsNullOrEmpty(customDir)
                 ? customDir
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "SVG Server Monitor");
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "MS Server Monitor");
 
             if (uninstall)
             {
-                string installedExe = Path.Combine(defaultDir, "SVGServerMonitor.exe");
+                string installedExe = Path.Combine(defaultDir, "MSServerMonitor.exe");
                 if (File.Exists(installedExe))
                 {
                     Process.Start(installedExe, silent ? "--uninstall --silent" : "--uninstall");
@@ -134,9 +134,9 @@ namespace SVGServerMonitorSetup
         public SetupWizardForm(string defaultDir)
         {
             _defaultDir = defaultDir;
-            _alreadyInstalled = File.Exists(Path.Combine(defaultDir, "SVGServerMonitor.exe"));
+            _alreadyInstalled = File.Exists(Path.Combine(defaultDir, "MSServerMonitor.exe"));
 
-            this.Text = "SVG Server Monitor Setup Wizard";
+            this.Text = "MS Server Monitor Setup Wizard";
             this.Size = new Size(560, 440);
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
@@ -148,7 +148,7 @@ namespace SVGServerMonitorSetup
 
             try
             {
-                using (Stream icoStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("SVGServerMonitor.ico"))
+                using (Stream icoStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("MSServerMonitor.ico"))
                 {
                     if (icoStream != null) this.Icon = new Icon(icoStream);
                 }
@@ -212,8 +212,8 @@ namespace SVGServerMonitorSetup
             _page0 = MakePage();
             Label lblWelcome = new Label();
             lblWelcome.Text =
-                "Welcome to the SVG Server Monitor Setup Wizard (v2.0.0).\n\n" +
-                "This wizard will install SVG Server Monitor on this server so it automatically monitors:\n" +
+                "Welcome to the MS Server Monitor Setup Wizard (v2.0.0).\n\n" +
+                "This wizard will install MS Server Monitor on this server so it automatically monitors:\n" +
                 "  • Windows License, RDS Licensing, Local SSL Certs & win-acme renewals\n" +
                 "  • TSplus / TSPrint / RDP Listeners & Active Sessions\n" +
                 "  • FRP Tunnels (frpc.toml), No-IP DDNS & Custom TCP/HTTP/DNS endpoints\n" +
@@ -248,18 +248,18 @@ namespace SVGServerMonitorSetup
                 {
                     fbd.SelectedPath = _txtDir.Text;
                     if (fbd.ShowDialog(this) == DialogResult.OK)
-                        _txtDir.Text = Path.Combine(fbd.SelectedPath, "SVG Server Monitor");
+                        _txtDir.Text = Path.Combine(fbd.SelectedPath, "MS Server Monitor");
                 }
             };
             _page1.Controls.Add(btnBrowse);
 
             int y = 86;
-            _chkDesktop = MakeCheck(_page1, "Create Desktop shortcut (SVG Server Monitor)", true, ref y);
+            _chkDesktop = MakeCheck(_page1, "Create Desktop shortcut (MS Server Monitor)", true, ref y);
             _chkStartMenu = MakeCheck(_page1, "Create Start Menu shortcuts & Apps and Features uninstaller", true, ref y);
             _chkAutostart = MakeCheck(_page1, "Start automatically in System Tray at Windows logon", true, ref y);
 
             Label lblData = new Label();
-            lblData.Text = "Per-server settings are stored safely in ProgramData\\SVG Server Monitor\\config.json.";
+            lblData.Text = "Per-server settings are stored safely in ProgramData\\MS Server Monitor\\config.json.";
             lblData.ForeColor = Color.FromArgb(148, 163, 184);
             lblData.SetBounds(24, y + 10, 500, 24);
             _page1.Controls.Add(lblData);
@@ -292,12 +292,12 @@ namespace SVGServerMonitorSetup
             // Page 3: Finish
             _page3 = MakePage();
             _lblFinishText = new Label();
-            _lblFinishText.Text = "SVG Server Monitor has been installed on this server.\n\nClick Finish to close this wizard.";
+            _lblFinishText.Text = "MS Server Monitor has been installed on this server.\n\nClick Finish to close this wizard.";
             _lblFinishText.SetBounds(24, 24, 500, 120);
             _lblFinishText.ForeColor = Color.FromArgb(226, 232, 240);
 
             _chkLaunchNow = new CheckBox();
-            _chkLaunchNow.Text = "Launch SVG Server Monitor now";
+            _chkLaunchNow.Text = "Launch MS Server Monitor now";
             _chkLaunchNow.Checked = true;
             _chkLaunchNow.SetBounds(24, 160, 320, 24);
             _chkLaunchNow.ForeColor = Color.FromArgb(241, 245, 249);
@@ -330,7 +330,7 @@ namespace SVGServerMonitorSetup
 
             if (step == 0)
             {
-                _lblStepTitle.Text = "SVG SERVER MONITOR SETUP";
+                _lblStepTitle.Text = "MS SERVER MONITOR SETUP";
                 _lblStepSub.Text = "Step 1 of 4 — Welcome";
                 _btnBack.Enabled = false;
                 _btnNext.Enabled = true;
@@ -348,7 +348,7 @@ namespace SVGServerMonitorSetup
             }
             else if (step == 2)
             {
-                _lblStepTitle.Text = "INSTALLING SVG SERVER MONITOR";
+                _lblStepTitle.Text = "INSTALLING MS SERVER MONITOR";
                 _lblStepSub.Text = "Step 3 of 4 — Extracting files and registering service";
                 _btnBack.Enabled = false;
                 _btnNext.Enabled = false;
@@ -385,7 +385,7 @@ namespace SVGServerMonitorSetup
             {
                 if (_chkLaunchNow.Checked)
                 {
-                    string exe = Path.Combine(_txtDir.Text.Trim(), "SVGServerMonitor.exe");
+                    string exe = Path.Combine(_txtDir.Text.Trim(), "MSServerMonitor.exe");
                     if (File.Exists(exe))
                     {
                         try
@@ -425,7 +425,7 @@ namespace SVGServerMonitorSetup
                     {
                         _progress.Value = 100;
                         _lblFinishText.Text = string.Format(
-                            "SVG Server Monitor has been installed to:\n{0}\n\n" +
+                            "MS Server Monitor has been installed to:\n{0}\n\n" +
                             "You can uninstall anytime from Windows Apps & Features or the Start Menu.\n" +
                             "Click Finish to exit the wizard.", dir);
                         ShowStep(3);
@@ -481,8 +481,8 @@ namespace SVGServerMonitorSetup
         public static void Install(string installDir, bool desktopShortcut, bool startMenuShortcut,
             bool autoStart, bool launchAfter, ProgressCallback cb)
         {
-            Report(cb, 10, "Checking for running SVGServerMonitor instances...");
-            foreach (Process p in Process.GetProcessesByName("SVGServerMonitor"))
+            Report(cb, 10, "Checking for running MSServerMonitor instances...");
+            foreach (Process p in Process.GetProcessesByName("MSServerMonitor"))
             {
                 try { p.Kill(); p.WaitForExit(3000); } catch { }
             }
@@ -492,27 +492,27 @@ namespace SVGServerMonitorSetup
             if (!Directory.Exists(installDir))
                 Directory.CreateDirectory(installDir);
 
-            Report(cb, 45, "Extracting SVGServerMonitor.exe and SVGServerMonitor.ico...");
-            string exePath = Path.Combine(installDir, "SVGServerMonitor.exe");
-            string icoPath = Path.Combine(installDir, "SVGServerMonitor.ico");
-            ExtractResource("SVGServerMonitor.exe", exePath);
-            ExtractResource("SVGServerMonitor.ico", icoPath);
+            Report(cb, 45, "Extracting MSServerMonitor.exe and MSServerMonitor.ico...");
+            string exePath = Path.Combine(installDir, "MSServerMonitor.exe");
+            string icoPath = Path.Combine(installDir, "MSServerMonitor.ico");
+            ExtractResource("MSServerMonitor.exe", exePath);
+            ExtractResource("MSServerMonitor.ico", icoPath);
 
             long exeSizeKb = new FileInfo(exePath).Length / 1024;
 
             Report(cb, 65, "Creating shortcuts...");
             if (desktopShortcut)
             {
-                string deskLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "SVG Server Monitor.lnk");
-                CreateShortcut(deskLnk, exePath, "", icoPath, installDir, "SVG Server Monitor Dashboard");
+                string deskLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "MS Server Monitor.lnk");
+                CreateShortcut(deskLnk, exePath, "", icoPath, installDir, "MS Server Monitor Dashboard");
             }
 
             if (startMenuShortcut)
             {
-                string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), @"Programs\SVG Server Monitor");
+                string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), @"Programs\MS Server Monitor");
                 if (!Directory.Exists(startDir)) Directory.CreateDirectory(startDir);
-                CreateShortcut(Path.Combine(startDir, "SVG Server Monitor.lnk"), exePath, "", icoPath, installDir, "SVG Server Monitor Dashboard");
-                CreateShortcut(Path.Combine(startDir, "Uninstall SVG Server Monitor.lnk"), exePath, "--uninstall", icoPath, installDir, "Uninstall SVG Server Monitor");
+                CreateShortcut(Path.Combine(startDir, "MS Server Monitor.lnk"), exePath, "", icoPath, installDir, "MS Server Monitor Dashboard");
+                CreateShortcut(Path.Combine(startDir, "Uninstall MS Server Monitor.lnk"), exePath, "--uninstall", icoPath, installDir, "Uninstall MS Server Monitor");
             }
 
             Report(cb, 82, "Registering startup & Apps & Features entry...");
@@ -520,16 +520,16 @@ namespace SVGServerMonitorSetup
             {
                 if (runKey != null)
                 {
-                    if (autoStart) runKey.SetValue("SVGServerMonitor", string.Format("\"{0}\" --minimized", exePath));
-                    else runKey.DeleteValue("SVGServerMonitor", false);
+                    if (autoStart) runKey.SetValue("MSServerMonitor", string.Format("\"{0}\" --minimized", exePath));
+                    else runKey.DeleteValue("MSServerMonitor", false);
                 }
             }
 
-            using (RegistryKey uninst = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SVGServerMonitor"))
+            using (RegistryKey uninst = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MSServerMonitor"))
             {
-                uninst.SetValue("DisplayName", "SVG Server Monitor");
+                uninst.SetValue("DisplayName", "MS Server Monitor");
                 uninst.SetValue("DisplayVersion", "2.0.0");
-                uninst.SetValue("Publisher", "Softvision IT Group (Pvt) Ltd");
+                uninst.SetValue("Publisher", "MS");
                 uninst.SetValue("DisplayIcon", icoPath);
                 uninst.SetValue("InstallLocation", installDir);
                 uninst.SetValue("UninstallString", string.Format("\"{0}\" --uninstall", exePath));
@@ -539,7 +539,7 @@ namespace SVGServerMonitorSetup
                 uninst.SetValue("EstimatedSize", (int)Math.Max(100, exeSizeKb), RegistryValueKind.DWord);
             }
 
-            string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SVG Server Monitor");
+            string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MS Server Monitor");
             if (!Directory.Exists(dataDir)) Directory.CreateDirectory(dataDir);
 
             Report(cb, 100, "Done!");

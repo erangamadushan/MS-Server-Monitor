@@ -1,14 +1,14 @@
-# SVG Server Monitor
+# MS Server Monitor
 
-Standalone, zero-dependency Windows Server & Workstation monitoring software (`SVGServerMonitor.exe` + `SVGServerMonitor-Setup.exe`).
+Standalone, zero-dependency Windows Server & Workstation monitoring software (`MSServerMonitor.exe` + `MSServerMonitor-Setup.exe`).
 
 ## Outputs (`dist/`)
-- **`SVGServerMonitor-Setup.exe`**: GUI installer wizard (also supports `/S` silent install and `/U` silent uninstall).
-  - Installs to `C:\Program Files\SVG Server Monitor\`
-  - Saves per-server config to `C:\ProgramData\SVG Server Monitor\config.json` (upgrades never overwrite config; auto-imports legacy `C:\Scripts\ServiceMonitor\services-config.json` if present)
-  - Registers in **Apps & Features / Programs and Features** with full uninstall support (`SVGServerMonitor.exe --uninstall`)
+- **`MSServerMonitor-Setup.exe`**: GUI installer wizard (also supports `/S` silent install and `/U` silent uninstall).
+  - Installs to `C:\Program Files\MS Server Monitor\`
+  - Saves per-server config to `C:\ProgramData\MS Server Monitor\config.json` (upgrades never overwrite config; auto-imports legacy `C:\Scripts\ServiceMonitor\services-config.json` if present)
+  - Registers in **Apps & Features / Programs and Features** with full uninstall support (`MSServerMonitor.exe --uninstall`)
   - Optional Desktop shortcut, Start Menu shortcuts, and Tray Auto-Start (`--minimized`)
-- **`SVGServerMonitor.exe`**: Portable / standalone binary (no Python or extra runtime required — uses built-in Windows .NET Framework 4.x).
+- **`MSServerMonitor.exe`**: Portable / standalone binary (no Python or extra runtime required — uses built-in Windows .NET Framework 4.x).
 
 ## Auto-Discovered On Any Server
 - Host OS, CPU %, RAM %, Uptime, Domain/Workgroup, Local IPs
@@ -29,7 +29,7 @@ Standalone, zero-dependency Windows Server & Workstation monitoring software (`S
 - `--test` / `--cli`: Print full health report to console and exit (`0`=OK, `1`=WARN, `2`=CRIT)
 - `--json`: Output JSON snapshot
 - `--minimized`: Start minimized in System Tray
-- `--portable`: Store `config.json` beside `SVGServerMonitor.exe`
+- `--portable`: Store `config.json` beside `MSServerMonitor.exe`
 - `--uninstall` (`--silent`): Uninstall software
 
 ## Rebuild (`%~dp0`)

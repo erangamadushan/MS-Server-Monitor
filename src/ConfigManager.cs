@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Web.Script.Serialization;
 
-namespace SVGServerMonitor
+namespace MSServerMonitor
 {
     public static class ConfigManager
     {
@@ -16,7 +16,7 @@ namespace SVGServerMonitor
 
             string programData = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                "SVG Server Monitor");
+                "MS Server Monitor");
             try
             {
                 if (!Directory.Exists(programData))
@@ -30,7 +30,7 @@ namespace SVGServerMonitor
             {
                 string localData = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "SVG Server Monitor");
+                    "MS Server Monitor");
                 if (!Directory.Exists(localData))
                     Directory.CreateDirectory(localData);
                 return localData;
@@ -71,8 +71,8 @@ namespace SVGServerMonitor
                 }
             }
 
-            // First-run migration: if legacy SVG-SERVER config exists, import custom entries
-            TryImportLegacySvgConfig(cfg);
+            // First-run migration: if legacy ServiceMonitor config exists, import custom entries
+            TryImportLegacyConfig(cfg);
             Save(configPath, cfg);
             return cfg;
         }
@@ -96,7 +96,7 @@ namespace SVGServerMonitor
             }
         }
 
-        private static void TryImportLegacySvgConfig(MonitorConfig cfg)
+        private static void TryImportLegacyConfig(MonitorConfig cfg)
         {
             string legacyPath = @"C:\Scripts\ServiceMonitor\services-config.json";
             if (!File.Exists(legacyPath)) return;

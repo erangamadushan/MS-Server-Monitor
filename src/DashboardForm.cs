@@ -6,11 +6,11 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace SVGServerMonitor
+namespace MSServerMonitor
 {
     public class DashboardForm : Form
     {
-        public static readonly int WM_SHOWME = NativeMethods.RegisterWindowMessage("WM_SVG_SERVER_MONITOR_SHOWME");
+        public static readonly int WM_SHOWME = NativeMethods.RegisterWindowMessage("WM_MS_SERVER_MONITOR_SHOWME");
 
         private MonitorConfig _cfg;
         private string _configPath;
@@ -79,7 +79,7 @@ namespace SVGServerMonitor
 
         private void InitializeUi()
         {
-            this.Text = string.Format("SVG Server Monitor - {0}", Environment.MachineName);
+            this.Text = string.Format("MS Server Monitor - {0}", Environment.MachineName);
             this.Size = new Size(1220, 780);
             this.MinimumSize = new Size(960, 600);
             this.StartPosition = FormStartPosition.CenterScreen;
@@ -96,7 +96,7 @@ namespace SVGServerMonitor
             header.Padding = new Padding(16, 10, 16, 8);
 
             _lblTitle = new Label();
-            _lblTitle.Text = "SVG SERVER MONITOR";
+            _lblTitle.Text = "MS SERVER MONITOR";
             _lblTitle.Font = new Font("Segoe UI Bold", 14f);
             _lblTitle.ForeColor = Color.FromArgb(56, 189, 248);
             _lblTitle.AutoSize = true;
@@ -274,7 +274,7 @@ namespace SVGServerMonitor
             menu.Items.Add("Open Dashboard", null, delegate { RestoreFromTray(); });
             menu.Items.Add("Refresh Now", null, delegate { TriggerRefreshAsync(); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Exit SVG Server Monitor", null, delegate
+            menu.Items.Add("Exit MS Server Monitor", null, delegate
             {
                 _forceExit = true;
                 this.Close();
@@ -282,7 +282,7 @@ namespace SVGServerMonitor
 
             _trayIcon = new NotifyIcon();
             _trayIcon.Icon = this.Icon;
-            _trayIcon.Text = string.Format("SVG Server Monitor ({0})", Environment.MachineName);
+            _trayIcon.Text = string.Format("MS Server Monitor ({0})", Environment.MachineName);
             _trayIcon.ContextMenuStrip = menu;
             _trayIcon.Visible = true;
             _trayIcon.DoubleClick += delegate { RestoreFromTray(); };
@@ -451,7 +451,7 @@ namespace SVGServerMonitor
             _trayIcon.Icon = newIcon;
             if (oldFormIcon != null) oldFormIcon.Dispose();
 
-            string tip = string.Format("SVG Monitor ({0}) - OK:{1} WARN:{2} CRIT:{3}",
+            string tip = string.Format("MS Monitor ({0}) - OK:{1} WARN:{2} CRIT:{3}",
                 snap.Host.Hostname, snap.OkCount, snap.WarnCount, snap.CritCount);
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             _trayIcon.Text = tip;
@@ -486,7 +486,7 @@ namespace SVGServerMonitor
             if (newlyDegraded.Count > 0)
             {
                 string body = string.Join("\n", newlyDegraded.GetRange(0, Math.Min(4, newlyDegraded.Count)).ToArray());
-                _trayIcon.ShowBalloonTip(5000, "SVG Server Monitor Alert", body,
+                _trayIcon.ShowBalloonTip(5000, "MS Server Monitor Alert", body,
                     worst == StatusLevel.CRIT ? ToolTipIcon.Error : ToolTipIcon.Warning);
             }
         }
@@ -594,12 +594,12 @@ namespace SVGServerMonitor
             using (SaveFileDialog sfd = new SaveFileDialog())
             {
                 sfd.Filter = "Text Report (*.txt)|*.txt";
-                sfd.FileName = string.Format("SVG-Monitor-{0}-{1}.txt",
+                sfd.FileName = string.Format("MS-Monitor-{0}-{1}.txt",
                     Environment.MachineName, DateTime.Now.ToString("yyyyMMdd-HHmm"));
                 if (sfd.ShowDialog(this) == DialogResult.OK)
                 {
                     StringBuilder sb = new StringBuilder();
-                    sb.AppendLine(string.Format("SVG SERVER MONITOR REPORT - {0}", _lastSnap.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")));
+                    sb.AppendLine(string.Format("MS SERVER MONITOR REPORT - {0}", _lastSnap.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")));
                     sb.AppendLine(string.Format("Host: {0} | {1} | {2}", _lastSnap.Host.Hostname, _lastSnap.Host.DomainOrWorkgroup, _lastSnap.Host.OsName));
                     sb.AppendLine(string.Format("Summary: OK={0} WARN={1} CRIT={2} INFO={3}", _lastSnap.OkCount, _lastSnap.WarnCount, _lastSnap.CritCount, _lastSnap.InfoCount));
                     sb.AppendLine();
