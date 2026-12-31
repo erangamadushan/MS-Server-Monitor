@@ -12,6 +12,9 @@ namespace MSServerMonitor
     public class DashboardForm : Form
     {
         public static readonly int WM_SHOWME = NativeMethods.RegisterWindowMessage("WM_MS_SERVER_MONITOR_SHOWME");
+        public static readonly int WM_EXIT_CLEAN = NativeMethods.RegisterWindowMessage("WM_MS_SERVER_MONITOR_EXIT");
+
+        private StatusLevel? _lastTrayStatus;
 
         private MonitorConfig _cfg;
         private string _configPath;
@@ -151,7 +154,12 @@ namespace MSServerMonitor
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            try { NativeMethods.ChangeWindowMessageFilterEx(this.Handle, WM_SHOWME, 1, IntPtr.Zero); } catch { }
+            try
+            {
+                NativeMethods.ChangeWindowMessageFilterEx(this.Handle, WM_SHOWME, 1, IntPtr.Zero);
+                NativeMethods.ChangeWindowMessageFilterEx(this.Handle, WM_EXIT_CLEAN, 1, IntPtr.Zero);
+            }
+            catch { }
             WindowChromeHelper.ApplyDwmChrome(this);
             WindowChromeHelper.UpdateRoundedRegion(this, 18);
         }
@@ -172,6 +180,7 @@ namespace MSServerMonitor
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == WM_SHOWME) { RestoreFromTray(); return; }
+            if (m.Msg == WM_EXIT_CLEAN) { _forceExit = true; this.Close(); return; }
             if (WindowChromeHelper.HandleResizeHitTest(this, ref m, 7)) return;
             base.WndProc(ref m);
         }
@@ -1973,11 +1982,15 @@ namespace MSServerMonitor
         private void UpdateTrayAndAlerts(MonitorSnapshot snap)
         {
             StatusLevel worst = snap.CritCount > 0 ? StatusLevel.CRIT : (snap.WarnCount > 0 ? StatusLevel.WARN : StatusLevel.OK);
-            Icon newIcon = IconHelper.CreateStatusIcon(worst);
-            Icon oldIcon = this.Icon;
-            this.Icon = newIcon;
-            _trayIcon.Icon = newIcon;
-            if (oldIcon != null) oldIcon.Dispose();
+            if (!_lastTrayStatus.HasValue || _lastTrayStatus.Value != worst)
+            {
+                _lastTrayStatus = worst;
+                Icon newIcon = IconHelper.CreateStatusIcon(worst);
+                Icon oldIcon = this.Icon;
+                this.Icon = newIcon;
+                _trayIcon.Icon = newIcon;
+                if (oldIcon != null) oldIcon.Dispose();
+            }
 
             string tip = string.Format("MS Monitor ({0}) - OK:{1} WARN:{2} CRIT:{3}",
                 snap.Host.Hostname, snap.OkCount, snap.WarnCount, snap.CritCount);

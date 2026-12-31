@@ -175,13 +175,18 @@ namespace MSServerMonitor
                 removeData = (drData == DialogResult.Yes);
             }
 
-            // Kill running instances (except self)
+            // Gracefully close running instances so NotifyIcon cleans up, then force-kill stragglers
             int myPid = Process.GetCurrentProcess().Id;
+            NativeMethods.PostMessage(NativeMethods.HWND_BROADCAST, DashboardForm.WM_EXIT_CLEAN, IntPtr.Zero, IntPtr.Zero);
             foreach (Process p in Process.GetProcessesByName("MSServerMonitor"))
             {
                 if (p.Id != myPid)
                 {
-                    try { p.Kill(); p.WaitForExit(2000); } catch { }
+                    try
+                    {
+                        if (!p.WaitForExit(1500)) { p.Kill(); p.WaitForExit(1500); }
+                    }
+                    catch { }
                 }
             }
 
