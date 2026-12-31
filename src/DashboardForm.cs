@@ -952,18 +952,20 @@ namespace MSServerMonitor
                 BackColor = Theme.Card
             };
 
-            PillButton btnCopyMac = MakeTopBtn("Copy MAC", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 82);
+            PillButton btnCopyMac = MakeTopBtn("Copy MAC", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 78);
             btnCopyMac.Click += OnCopyDeviceMacClick;
-            PillButton btnWol = MakeTopBtn("Wake LAN", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 80);
+            PillButton btnRename = MakeTopBtn("Rename", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 72);
+            btnRename.Click += OnRenameDeviceClick;
+            PillButton btnWol = MakeTopBtn("Wake LAN", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 76);
             btnWol.Click += OnWakeOnLanClick;
-            _btnUnblockDev = MakeTopBtn("Unblock", Theme.GreenBg, Theme.Green, Theme.Green, 74);
+            _btnUnblockDev = MakeTopBtn("Unblock", Theme.GreenBg, Theme.Green, Theme.Green, 70);
             _btnUnblockDev.Click += OnUnblockDeviceClick;
-            _btnBlockDev = MakeTopBtn("Block / Remove", Theme.RedBg, Theme.Red, Theme.Red, 112);
+            _btnBlockDev = MakeTopBtn("Block", Theme.RedBg, Theme.Red, Theme.Red, 64);
             _btnBlockDev.Click += OnBlockDeviceClick;
-            _btnScanLan = MakeTopBtn("↻ Scan LAN", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 96);
+            _btnScanLan = MakeTopBtn("↻ Scan LAN", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 94);
             _btnScanLan.Click += delegate { TriggerLanScanAsync(); };
 
-            rightFlow.Controls.AddRange(new Control[] { btnCopyMac, btnWol, _btnUnblockDev, _btnBlockDev, _btnScanLan });
+            rightFlow.Controls.AddRange(new Control[] { btnCopyMac, btnRename, btnWol, _btnUnblockDev, _btnBlockDev, _btnScanLan });
 
             barCard.Controls.Add(rightFlow);
             barCard.Controls.Add(leftFlow);
@@ -979,7 +981,7 @@ namespace MSServerMonitor
             _gridRouter.Columns.Add("Status", "Status");
             _gridRouter.Columns.Add("IP", "IP Address");
             _gridRouter.Columns.Add("MAC", "MAC Address");
-            _gridRouter.Columns.Add("Hostname", "Device / Hostname");
+            _gridRouter.Columns.Add("Hostname", "Device Name");
             _gridRouter.Columns.Add("Vendor", "Vendor");
             _gridRouter.Columns.Add("Conn", "Connection");
             _gridRouter.Columns.Add("DL", "Download ↓");
@@ -998,6 +1000,7 @@ namespace MSServerMonitor
             _gridRouter.Columns["Ping"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 
             ContextMenuStrip rctx = new ContextMenuStrip();
+            rctx.Items.Add("Rename Device", null, OnRenameDeviceClick);
             rctx.Items.Add("Block / Remove Device", null, OnBlockDeviceClick);
             rctx.Items.Add("Unblock Device", null, OnUnblockDeviceClick);
             rctx.Items.Add("Open Router Portal (Copy MAC)", null, OnOpenPortalWithMacClick);
@@ -1006,6 +1009,7 @@ namespace MSServerMonitor
             rctx.Items.Add("Copy MAC Address", null, OnCopyDeviceMacClick);
             rctx.Items.Add("Copy IP Address", null, OnCopyDeviceIpClick);
             _gridRouter.ContextMenuStrip = rctx;
+            _gridRouter.CellDoubleClick += OnRenameDeviceClick;
 
             gridCard.Controls.Add(_gridRouter);
 
@@ -1235,6 +1239,64 @@ namespace MSServerMonitor
             }
             if (RouterManager.SendWakeOnLan(d.MacAddress))
                 MessageBox.Show(this, "Magic packet sent to " + d.MacAddress, "Wake-on-LAN", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void OnRenameDeviceClick(object sender, EventArgs e)
+        {
+            LanDevice d = GetSelectedLanDevice();
+            if (d == null || string.IsNullOrEmpty(d.MacAddress) || d.MacAddress == "-") return;
+
+            using (Form dlg = new Form())
+            {
+                dlg.Text = "Rename Device";
+                dlg.FormBorderStyle = FormBorderStyle.None;
+                dlg.Size = new Size(400, 175);
+                dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.BackColor = Theme.Canvas;
+                dlg.ForeColor = Theme.TextPrimary;
+                dlg.Font = new Font("Segoe UI", 9.5f);
+                dlg.Controls.Add(DialogChrome.CreateHeader(dlg, string.Format("Rename {0}", d.IpAddress)));
+
+                Label lbl = new Label { Text = string.Format("Device Name for {0} ({1}):", d.IpAddress, d.MacAddress), ForeColor = Theme.TextMuted };
+                lbl.SetBounds(18, 54, 364, 20);
+                TextBox tb = new TextBox { Text = d.Hostname == "-" ? "" : d.Hostname, BackColor = Theme.CardAlt, ForeColor = Theme.TextPrimary };
+                tb.SetBounds(18, 80, 364, 26);
+
+                PillButton btnOk = new PillButton { Text = "Save", CornerRadius = 14, FillColor = Theme.Accent, HoverColor = ControlPaint.Light(Theme.Accent, 0.08f), BorderColor = Theme.Border, ForeColor = Color.White };
+                btnOk.SetBounds(210, 122, 82, 32);
+                btnOk.Click += delegate { dlg.DialogResult = DialogResult.OK; dlg.Close(); };
+
+                PillButton btnCan = new PillButton { Text = "Cancel", CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary };
+                btnCan.SetBounds(300, 122, 82, 32);
+                btnCan.Click += delegate { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+                tb.KeyDown += delegate(object ks, KeyEventArgs ke)
+                {
+                    if (ke.KeyCode == Keys.Enter) { dlg.DialogResult = DialogResult.OK; dlg.Close(); }
+                    else if (ke.KeyCode == Keys.Escape) { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); }
+                };
+                dlg.Paint += delegate(object ps, PaintEventArgs pe)
+                {
+                    pe.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, dlg.Width - 1, dlg.Height - 1), 16))
+                    using (Pen p = new Pen(Theme.Border, 1f))
+                        pe.Graphics.DrawPath(p, gp);
+                };
+
+                dlg.Controls.AddRange(new Control[] { lbl, tb, btnOk, btnCan });
+                dlg.HandleCreated += delegate { WindowChromeHelper.ApplyDwmChrome(dlg); WindowChromeHelper.UpdateRoundedRegion(dlg, 16); };
+
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    if (_cfg.DeviceAliases == null) _cfg.DeviceAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    string val = tb.Text.Trim();
+                    if (string.IsNullOrEmpty(val)) _cfg.DeviceAliases.Remove(d.MacAddress);
+                    else _cfg.DeviceAliases[d.MacAddress] = val;
+                    ConfigManager.Save(_configPath, _cfg);
+                    d.Hostname = string.IsNullOrEmpty(val) ? "-" : val;
+                    RenderRouterGrid();
+                }
+            }
         }
 
         private void OnCopyDeviceMacClick(object sender, EventArgs e)

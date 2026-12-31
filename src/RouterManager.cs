@@ -192,6 +192,13 @@ namespace MSServerMonitor
                     d.IsBlocked = true;
                     d.Status = "Blocked";
                 }
+                if (cfg != null && cfg.DeviceAliases != null && !string.IsNullOrEmpty(d.MacAddress) &&
+                    cfg.DeviceAliases.ContainsKey(d.MacAddress))
+                {
+                    string alias = cfg.DeviceAliases[d.MacAddress];
+                    if (!string.IsNullOrEmpty(alias)) d.Hostname = alias;
+                }
+                if (string.IsNullOrWhiteSpace(d.Hostname)) d.Hostname = "-";
             }
 
             List<LanDevice> list = new List<LanDevice>(devices.Values);
@@ -459,10 +466,15 @@ namespace MSServerMonitor
                         string ip = UnescapeJsHex(args[1]);
                         string mac = UnescapeJsHex(args[2]).ToUpperInvariant();
                         string portId = UnescapeJsHex(args[3]);
+                        string devType = UnescapeJsHex(args[5]);
                         string devStatus = UnescapeJsHex(args[6]);
                         string portType = UnescapeJsHex(args[7]);
                         string host = UnescapeJsHex(args[9]);
+                        string alias = args.Count > 13 ? UnescapeJsHex(args[13]) : "";
                         if (host == "--") host = "";
+                        if (alias == "--") alias = "";
+                        if (devType == "--") devType = "";
+                        string bestName = !string.IsNullOrEmpty(alias) ? alias : (!string.IsNullOrEmpty(host) ? host : devType);
 
                         if (string.IsNullOrEmpty(ip) || ip == "--") continue;
                         if (string.Equals(devStatus, "Offline", StringComparison.OrdinalIgnoreCase) && !devices.ContainsKey(ip)) continue;
@@ -471,8 +483,8 @@ namespace MSServerMonitor
                             ? devices[ip]
                             : new LanDevice { IpAddress = ip, LatencyMs = "Router" };
                         if (!string.IsNullOrEmpty(mac)) dev.MacAddress = mac;
-                        if (!string.IsNullOrEmpty(host) && (string.IsNullOrEmpty(dev.Hostname) || dev.Hostname == "-"))
-                            dev.Hostname = host;
+                        if (!string.IsNullOrEmpty(bestName) && (string.IsNullOrEmpty(dev.Hostname) || dev.Hostname == "-"))
+                            dev.Hostname = bestName;
                         dev.Vendor = LookupVendor(dev.MacAddress);
 
                         string pLabel = portType == "WIFI"

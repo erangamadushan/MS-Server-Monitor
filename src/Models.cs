@@ -6,7 +6,7 @@ namespace MSServerMonitor
 {
     public static class AppInfo
     {
-        public const string Version = "2.6.3";
+        public const string Version = "2.6.4";
         public const string RepoSlug = "erangamadushan/MS-Server-Monitor";
     }
 
@@ -85,6 +85,7 @@ namespace MSServerMonitor
         public List<ServiceEntry> Services { get; set; }
         public List<RouterProfile> Routers { get; set; }
         public List<string> LocalBlockedIps { get; set; }
+        public Dictionary<string, string> DeviceAliases { get; set; }
 
         public MonitorConfig()
         {
@@ -109,6 +110,7 @@ namespace MSServerMonitor
             Services = new List<ServiceEntry>();
             Routers = new List<RouterProfile>();
             LocalBlockedIps = new List<string>();
+            DeviceAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
     }
 

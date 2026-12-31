@@ -67,6 +67,7 @@ namespace MSServerMonitor
                         if (loaded.Services == null) loaded.Services = new List<ServiceEntry>();
                         if (loaded.Routers == null) loaded.Routers = new List<RouterProfile>();
                         if (loaded.LocalBlockedIps == null) loaded.LocalBlockedIps = new List<string>();
+                        if (loaded.DeviceAliases == null) loaded.DeviceAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                         return loaded;
                     }
                 }
