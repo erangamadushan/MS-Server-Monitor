@@ -95,67 +95,72 @@ namespace MSServerMonitor
             }
             catch { }
 
-            // 2. Parallel ARP + Ping sweep across /24
+            // 2. Parallel ARP + Ping sweep across /24 using 32 bounded worker threads + Join (zero EventWaitHandle race)
             if (!string.IsNullOrEmpty(prefix))
             {
                 object sync = new object();
-                int remaining = 254;
-                ManualResetEvent doneEvent = new ManualResetEvent(false);
+                int nextHost = 0;
+                int workerCount = 32;
+                Thread[] workers = new Thread[workerCount];
 
-                for (int i = 1; i <= 254; i++)
+                for (int w = 0; w < workerCount; w++)
                 {
-                    int hostNum = i;
-                    ThreadPool.QueueUserWorkItem(delegate
+                    workers[w] = new Thread(delegate()
                     {
-                        try
+                        while (true)
                         {
-                            string targetIp = prefix + "." + hostNum;
-                            if (localIpToMac.ContainsKey(targetIp)) return;
-
-                            string mac = ArpResolve(targetIp);
-                            long rtt = -1;
-                            if (string.IsNullOrEmpty(mac))
+                            int hostNum = Interlocked.Increment(ref nextHost);
+                            if (hostNum > 254) break;
+                            try
                             {
-                                rtt = QuickPing(targetIp, 350);
-                                if (rtt >= 0) mac = ArpResolve(targetIp);
-                            }
-                            else
-                            {
-                                rtt = QuickPing(targetIp, 300);
-                            }
+                                string targetIp = prefix + "." + hostNum;
+                                if (localIpToMac.ContainsKey(targetIp)) continue;
 
-                            if (!string.IsNullOrEmpty(mac) || rtt >= 0 || string.Equals(targetIp, gatewayIp, StringComparison.OrdinalIgnoreCase))
-                            {
-                                string hostName = ResolveHostnameFast(targetIp);
-                                bool isGw = string.Equals(targetIp, gatewayIp, StringComparison.OrdinalIgnoreCase);
-
-                                LanDevice d = new LanDevice();
-                                d.IpAddress = targetIp;
-                                d.MacAddress = string.IsNullOrEmpty(mac) ? "-" : mac;
-                                d.Hostname = string.IsNullOrEmpty(hostName) ? (isGw ? "Router / Gateway" : "-") : hostName;
-                                d.Vendor = LookupVendor(d.MacAddress);
-                                d.ConnectionType = isGw ? "Router / Gateway" : "LAN / Ethernet";
-                                d.LatencyMs = rtt >= 0 ? (rtt + " ms") : "ARP";
-                                d.Status = "Online";
-                                d.Source = "LAN ARP";
-                                d.IsGateway = isGw;
-
-                                lock (sync)
+                                string mac = ArpResolve(targetIp);
+                                long rtt = -1;
+                                if (string.IsNullOrEmpty(mac))
                                 {
-                                    devices[targetIp] = d;
+                                    rtt = QuickPing(targetIp, 250);
+                                    if (rtt >= 0) mac = ArpResolve(targetIp);
+                                }
+                                else
+                                {
+                                    rtt = QuickPing(targetIp, 250);
+                                }
+
+                                if (!string.IsNullOrEmpty(mac) || rtt >= 0 || string.Equals(targetIp, gatewayIp, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string hostName = ResolveHostnameFast(targetIp);
+                                    bool isGw = string.Equals(targetIp, gatewayIp, StringComparison.OrdinalIgnoreCase);
+
+                                    LanDevice d = new LanDevice();
+                                    d.IpAddress = targetIp;
+                                    d.MacAddress = string.IsNullOrEmpty(mac) ? "-" : mac;
+                                    d.Hostname = string.IsNullOrEmpty(hostName) ? (isGw ? "Router / Gateway" : "-") : hostName;
+                                    d.Vendor = LookupVendor(d.MacAddress);
+                                    d.ConnectionType = isGw ? "Router / Gateway" : "LAN / Ethernet";
+                                    d.LatencyMs = rtt >= 0 ? (rtt + " ms") : "ARP";
+                                    d.Status = "Online";
+                                    d.Source = "LAN ARP";
+                                    d.IsGateway = isGw;
+
+                                    lock (sync)
+                                    {
+                                        devices[targetIp] = d;
+                                    }
                                 }
                             }
-                        }
-                        catch { }
-                        finally
-                        {
-                            if (Interlocked.Decrement(ref remaining) == 0)
-                                doneEvent.Set();
+                            catch { }
                         }
                     });
+                    workers[w].IsBackground = true;
+                    workers[w].Start();
                 }
-                doneEvent.WaitOne(12000);
-                doneEvent.Close();
+
+                for (int w = 0; w < workerCount; w++)
+                {
+                    try { workers[w].Join(); } catch { }
+                }
             }
 
             // 3. Merge Router API data if MikroTik or Huawei
