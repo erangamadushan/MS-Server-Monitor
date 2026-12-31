@@ -12,9 +12,13 @@ namespace MSServerMonitor
 {
     internal static class Program
     {
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
         [STAThread]
         private static int Main(string[] args)
         {
+            try { SetProcessDPIAware(); } catch { }
             bool testMode = false;
             bool jsonMode = false;
             bool scanLanMode = false;

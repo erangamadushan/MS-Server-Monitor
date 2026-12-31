@@ -22,7 +22,7 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 
 echo [2/4] Compiling MSServerMonitor.exe...
-"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\MSServerMonitor.ico" ^
+"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\MSServerMonitor.ico" /win32manifest:"%ROOT%assets\app.manifest" ^
     /out:"%ROOT%dist\MSServerMonitor.exe" ^
     /resource:"%ROOT%assets\ms-logo.png",ms-logo.png ^
     /r:System.dll ^
@@ -48,7 +48,7 @@ echo [2/4] Compiling MSServerMonitor.exe...
 if errorlevel 1 exit /b 1
 
 echo [3/4] Compiling MSServerMonitor-Setup.exe (embedded installer)...
-"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\MSServerMonitor.ico" ^
+"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\MSServerMonitor.ico" /win32manifest:"%ROOT%assets\app.manifest" ^
     /out:"%ROOT%dist\MSServerMonitor-Setup.exe" ^
     /r:System.dll ^
     /r:System.Drawing.dll ^

@@ -14,9 +14,14 @@ namespace MSServerMonitorSetup
 {
     internal static class SetupProgram
     {
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
         [STAThread]
         private static int Main(string[] args)
         {
+            try { SetProcessDPIAware(); } catch { }
+
             bool silent = false;
             bool uninstall = false;
             bool relaunch = false;
@@ -100,6 +105,68 @@ namespace MSServerMonitorSetup
         }
     }
 
+    internal class WizardPillButton : Control
+    {
+        public Color FillColor { get; set; }
+        public Color HoverColor { get; set; }
+        public Color BorderColor { get; set; }
+        public int CornerRadius { get; set; }
+        private bool _hover;
+
+        public WizardPillButton()
+        {
+            FillColor = Color.FromArgb(30, 36, 48);
+            HoverColor = Color.FromArgb(44, 52, 68);
+            BorderColor = Color.FromArgb(50, 58, 74);
+            ForeColor = Color.FromArgb(244, 247, 252);
+            CornerRadius = 15;
+            Font = new Font("Segoe UI Semibold", 9.2f);
+            Cursor = Cursors.Hand;
+            this.DoubleBuffered = true;
+            this.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            this.MouseEnter += delegate { _hover = true; this.Invalidate(); };
+            this.MouseLeave += delegate { _hover = false; this.Invalidate(); };
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color bg = this.Parent != null ? this.Parent.BackColor : Color.FromArgb(14, 17, 23);
+            using (SolidBrush br = new SolidBrush(bg))
+                e.Graphics.FillRectangle(br, this.ClientRectangle);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            Rectangle r = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
+            if (r.Width <= 2 || r.Height <= 2) return;
+
+            Color bg = !this.Enabled ? Color.FromArgb(22, 26, 34) : (_hover ? HoverColor : FillColor);
+            Color fg = !this.Enabled ? Color.FromArgb(90, 100, 118) : this.ForeColor;
+            int rad = Math.Min(CornerRadius, r.Height / 2);
+
+            using (GraphicsPath gp = SetupWizardForm.RoundedPath(r, rad))
+            using (SolidBrush br = new SolidBrush(bg))
+            using (Pen pen = new Pen(!this.Enabled ? Color.FromArgb(35, 41, 52) : BorderColor, 1f))
+            {
+                g.FillPath(br, gp);
+                if (BorderColor != Color.Transparent) g.DrawPath(pen, gp);
+            }
+
+            using (SolidBrush tb = new SolidBrush(fg))
+            {
+                StringFormat sf = new StringFormat();
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Center;
+                g.DrawString(this.Text, this.Font, tb, r, sf);
+            }
+        }
+    }
+
     public class SetupWizardForm : Form
     {
         private int _step = 0; // 0=Welcome, 1=Options, 2=Installing, 3=Finish
@@ -107,6 +174,7 @@ namespace MSServerMonitorSetup
         private bool _alreadyInstalled;
 
         private Panel _headerPanel;
+        private Panel _contentArea;
         private Label _lblStepTitle;
         private Label _lblStepSub;
         private Image _logoImg;
@@ -116,25 +184,21 @@ namespace MSServerMonitorSetup
         private Panel _page2;
         private Panel _page3;
 
-        // Page 1 controls
         private TextBox _txtDir;
         private CheckBox _chkDesktop;
         private CheckBox _chkStartMenu;
         private CheckBox _chkAutostart;
 
-        // Page 2 controls
         private ProgressBar _progress;
         private Label _lblInstallAction;
         private TextBox _txtLog;
 
-        // Page 3 controls
         private Label _lblFinishText;
         private CheckBox _chkLaunchNow;
 
-        // Footer buttons
-        private Button _btnBack;
-        private Button _btnNext;
-        private Button _btnCancel;
+        private WizardPillButton _btnBack;
+        private WizardPillButton _btnNext;
+        private WizardPillButton _btnCancel;
 
         [DllImport("user32.dll")]
         private static extern bool ReleaseCapture();
@@ -144,13 +208,24 @@ namespace MSServerMonitorSetup
         public static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr wparam, IntPtr lparam);
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         public static extern int RegisterWindowMessage(string message);
+        [DllImport("dwmapi.dll")]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            using (GraphicsPath gp = RoundedPath(new Rectangle(0, 0, this.Width, this.Height), 18))
+            int dwmRounded = -1;
+            try
             {
-                this.Region = new Region(gp);
+                int pref = 2; // DWMWCP_ROUND (Windows 11)
+                dwmRounded = DwmSetWindowAttribute(this.Handle, 33, ref pref, sizeof(int));
+            }
+            catch { }
+
+            if (dwmRounded != 0)
+            {
+                using (GraphicsPath gp = RoundedPath(new Rectangle(0, 0, this.Width, this.Height), 12))
+                    this.Region = new Region(gp);
             }
         }
 
@@ -159,23 +234,18 @@ namespace MSServerMonitorSetup
             _defaultDir = defaultDir;
             _alreadyInstalled = File.Exists(Path.Combine(defaultDir, "MSServerMonitor.exe"));
 
-            this.Text = "MS Server Monitor v2.5.2 - Setup";
+            this.Text = "MS Server Monitor v2.5.3 - Setup";
             this.FormBorderStyle = FormBorderStyle.None;
-            this.Size = new Size(576, 456);
+            this.AutoScaleMode = AutoScaleMode.Dpi;
+            this.Size = new Size(588, 470);
             this.MaximizeBox = false;
             this.MinimizeBox = true;
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = Color.FromArgb(10, 12, 16);
             this.ForeColor = Color.FromArgb(244, 247, 252);
             this.Font = new Font("Segoe UI", 9.5f);
+            this.Padding = new Padding(1);
             this.DoubleBuffered = true;
-            this.Paint += delegate(object s, PaintEventArgs e)
-            {
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (GraphicsPath gp = RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 18))
-                using (Pen p = new Pen(Color.FromArgb(38, 45, 58), 1f))
-                    e.Graphics.DrawPath(p, gp);
-            };
 
             try
             {
@@ -190,8 +260,21 @@ namespace MSServerMonitorSetup
             }
             catch { }
 
-            BuildHeader();
+            this.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath gp = RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 12))
+                using (Pen p = new Pen(Color.FromArgb(42, 50, 66), 1f))
+                    e.Graphics.DrawPath(p, gp);
+            };
+
+            // Add content area first, then footer, then header, then BringToFront on contentArea so Dock=Fill NEVER goes behind header!
+            _contentArea = new Panel { Dock = DockStyle.Fill, BackColor = Color.FromArgb(10, 12, 16) };
+            this.Controls.Add(_contentArea);
             BuildFooter();
+            BuildHeader();
+            _contentArea.BringToFront();
+
             BuildPages();
             ShowStep(0);
         }
@@ -219,19 +302,29 @@ namespace MSServerMonitorSetup
             };
 
             _lblStepTitle = new Label();
-            _lblStepTitle.Font = new Font("Segoe UI Bold", 13.5f);
+            _lblStepTitle.UseMnemonic = false;
+            _lblStepTitle.Font = new Font("Segoe UI Bold", 13f);
             _lblStepTitle.ForeColor = Color.FromArgb(249, 115, 22);
             _lblStepTitle.AutoSize = true;
             _lblStepTitle.Location = new Point(74, 14);
 
             _lblStepSub = new Label();
+            _lblStepSub.UseMnemonic = false;
             _lblStepSub.Font = new Font("Segoe UI", 9f);
             _lblStepSub.ForeColor = Color.FromArgb(142, 153, 172);
             _lblStepSub.AutoSize = true;
             _lblStepSub.Location = new Point(76, 43);
 
-            Button btnCloseX = MakeBtn("✕", this.Width - 42, 14, 28, Color.FromArgb(27, 32, 43));
-            btnCloseX.Height = 28;
+            WizardPillButton btnCloseX = new WizardPillButton
+            {
+                Text = "✕",
+                CornerRadius = 14,
+                FillColor = Color.FromArgb(27, 32, 43),
+                HoverColor = Color.FromArgb(185, 28, 28),
+                BorderColor = Color.Transparent,
+                ForeColor = Color.FromArgb(160, 170, 188)
+            };
+            btnCloseX.SetBounds(this.Width - 46, 14, 30, 28);
             btnCloseX.Click += delegate { this.Close(); };
 
             _headerPanel.Controls.Add(_lblStepTitle);
@@ -244,7 +337,7 @@ namespace MSServerMonitorSetup
         {
             Panel footer = new Panel();
             footer.Dock = DockStyle.Bottom;
-            footer.Height = 60;
+            footer.Height = 62;
             footer.BackColor = Color.FromArgb(14, 17, 23);
             footer.Paint += delegate(object s, PaintEventArgs e)
             {
@@ -252,9 +345,9 @@ namespace MSServerMonitorSetup
                     e.Graphics.DrawLine(p, 0, 0, footer.Width, 0);
             };
 
-            _btnBack = MakeBtn("< Back", 240, 14, 92, Color.FromArgb(38, 45, 58));
-            _btnNext = MakeBtn("Next >", 340, 14, 108, Color.FromArgb(249, 115, 22));
-            _btnCancel = MakeBtn("Cancel", 456, 14, 92, Color.FromArgb(38, 45, 58));
+            _btnBack = MakeBtn("< Back", 248, 14, 94, Color.FromArgb(30, 36, 48), Color.FromArgb(46, 54, 70), Color.FromArgb(220, 228, 240));
+            _btnNext = MakeBtn("Next >", 350, 14, 112, Color.FromArgb(249, 115, 22), Color.FromArgb(234, 88, 12), Color.White);
+            _btnCancel = MakeBtn("Cancel", 470, 14, 94, Color.FromArgb(30, 36, 48), Color.FromArgb(46, 54, 70), Color.FromArgb(220, 228, 240));
 
             _btnBack.Click += delegate { if (_step == 1) ShowStep(0); };
             _btnNext.Click += OnNextClick;
@@ -268,40 +361,42 @@ namespace MSServerMonitorSetup
 
         private void BuildPages()
         {
-            // Page 0: Welcome
+            string osCaption = GetFriendlyOsName();
+
             _page0 = MakePage();
             Label lblWelcome = new Label();
+            lblWelcome.UseMnemonic = false;
             lblWelcome.Text =
-                "Welcome to the MS Server Monitor Setup Wizard (v2.5.2).\n\n" +
-                "This wizard will install MS Server Monitor on this server so it automatically monitors:\n" +
+                "Welcome to the MS Server Monitor Setup Wizard (v2.5.3).\n\n" +
+                "This wizard installs MS Server Monitor to automatically monitor:\n" +
                 "  • Windows License, RDS Licensing, Local SSL Certs & win-acme renewals\n" +
                 "  • TSplus / TSPrint / RDP Listeners & Active Sessions\n" +
-                "  • FRP Tunnels (frpc.toml), No-IP DDNS & Custom TCP/HTTP/DNS endpoints\n" +
-                "  • Fixed Disks, SMART Predictive Failure, SQL Server & Auto-Start Services\n" +
-                "  • Windows Server Backup, Defender, AD/DNS/IIS & Network Link Speeds\n\n" +
-                string.Format("Target Machine: {0} ({1})\n", Environment.MachineName, Environment.OSVersion.VersionString) +
-                (_alreadyInstalled ? "Status: Existing installation detected (will upgrade & preserve config)." : "Status: Ready for fresh installation.");
-            lblWelcome.SetBounds(24, 18, 500, 230);
+                "  • FRP Tunnels (frpc.toml), No-IP DDNS & Custom TCP/HTTP/DNS checks\n" +
+                "  • Router & Connected LAN Devices (IP/MAC/Vendor/Block) + Data Usage\n" +
+                "  • Fixed Disks, SMART Health, SQL Server, Backup & Auto-Start Services\n\n" +
+                string.Format("Target Machine: {0} ({1})\n", Environment.MachineName, osCaption) +
+                (_alreadyInstalled ? "Status: Existing installation detected (upgrades & preserves config)." : "Status: Ready for fresh installation.");
+            lblWelcome.SetBounds(26, 20, 534, 275);
             lblWelcome.ForeColor = Color.FromArgb(226, 232, 240);
             _page0.Controls.Add(lblWelcome);
 
-            // Page 1: Destination & Options
             _page1 = MakePage();
             Label lblDir = new Label();
+            lblDir.UseMnemonic = false;
             lblDir.Text = "Destination Folder:";
             lblDir.ForeColor = Color.FromArgb(148, 163, 184);
-            lblDir.SetBounds(24, 16, 200, 22);
+            lblDir.SetBounds(26, 20, 200, 22);
             _page1.Controls.Add(lblDir);
 
             _txtDir = new TextBox();
             _txtDir.Text = _defaultDir;
-            _txtDir.SetBounds(24, 40, 408, 26);
-            _txtDir.BackColor = Color.FromArgb(30, 41, 59);
+            _txtDir.SetBounds(26, 46, 434, 26);
+            _txtDir.BackColor = Color.FromArgb(27, 32, 43);
             _txtDir.ForeColor = Color.FromArgb(241, 245, 249);
             _page1.Controls.Add(_txtDir);
 
-            Button btnBrowse = MakeBtn("Browse...", 440, 39, 86, Color.FromArgb(51, 65, 85));
-            btnBrowse.Height = 27;
+            WizardPillButton btnBrowse = MakeBtn("Browse...", 468, 43, 94, Color.FromArgb(30, 36, 48), Color.FromArgb(46, 54, 70), Color.White);
+            btnBrowse.Height = 30;
             btnBrowse.Click += delegate
             {
                 using (FolderBrowserDialog fbd = new FolderBrowserDialog())
@@ -313,26 +408,27 @@ namespace MSServerMonitorSetup
             };
             _page1.Controls.Add(btnBrowse);
 
-            int y = 86;
+            int y = 94;
             _chkDesktop = MakeCheck(_page1, "Create Desktop shortcut (MS Server Monitor)", true, ref y);
             _chkStartMenu = MakeCheck(_page1, "Create Start Menu shortcuts & Apps and Features uninstaller", true, ref y);
             _chkAutostart = MakeCheck(_page1, "Start automatically in System Tray at Windows logon", true, ref y);
 
             Label lblData = new Label();
-            lblData.Text = "Per-server settings are stored safely in ProgramData\\MS Server Monitor\\config.json.";
+            lblData.UseMnemonic = false;
+            lblData.Text = "Per-server settings & usage history are stored in ProgramData\\MS Server Monitor.";
             lblData.ForeColor = Color.FromArgb(148, 163, 184);
-            lblData.SetBounds(24, y + 10, 500, 24);
+            lblData.SetBounds(26, y + 12, 534, 24);
             _page1.Controls.Add(lblData);
 
-            // Page 2: Installing
             _page2 = MakePage();
             _lblInstallAction = new Label();
+            _lblInstallAction.UseMnemonic = false;
             _lblInstallAction.Text = "Preparing installation...";
-            _lblInstallAction.SetBounds(24, 18, 500, 24);
+            _lblInstallAction.SetBounds(26, 22, 534, 24);
             _lblInstallAction.ForeColor = Color.FromArgb(226, 232, 240);
 
             _progress = new ProgressBar();
-            _progress.SetBounds(24, 48, 502, 22);
+            _progress.SetBounds(26, 54, 534, 22);
             _progress.Minimum = 0;
             _progress.Maximum = 100;
 
@@ -340,35 +436,53 @@ namespace MSServerMonitorSetup
             _txtLog.Multiline = true;
             _txtLog.ReadOnly = true;
             _txtLog.ScrollBars = ScrollBars.Vertical;
-            _txtLog.SetBounds(24, 84, 502, 168);
-            _txtLog.BackColor = Color.FromArgb(15, 23, 42);
+            _txtLog.SetBounds(26, 90, 534, 195);
+            _txtLog.BackColor = Color.FromArgb(15, 20, 28);
             _txtLog.ForeColor = Color.FromArgb(148, 163, 184);
-            _txtLog.Font = new Font("Consolas", 8.5f);
+            _txtLog.Font = new Font("Consolas", 8.8f);
 
             _page2.Controls.Add(_lblInstallAction);
             _page2.Controls.Add(_progress);
             _page2.Controls.Add(_txtLog);
 
-            // Page 3: Finish
             _page3 = MakePage();
             _lblFinishText = new Label();
+            _lblFinishText.UseMnemonic = false;
             _lblFinishText.Text = "MS Server Monitor has been installed on this server.\n\nClick Finish to close this wizard.";
-            _lblFinishText.SetBounds(24, 24, 500, 120);
+            _lblFinishText.SetBounds(26, 26, 534, 120);
             _lblFinishText.ForeColor = Color.FromArgb(226, 232, 240);
 
             _chkLaunchNow = new CheckBox();
             _chkLaunchNow.Text = "Launch MS Server Monitor now";
             _chkLaunchNow.Checked = true;
-            _chkLaunchNow.SetBounds(24, 160, 320, 24);
+            _chkLaunchNow.SetBounds(26, 165, 340, 24);
             _chkLaunchNow.ForeColor = Color.FromArgb(241, 245, 249);
 
             _page3.Controls.Add(_lblFinishText);
             _page3.Controls.Add(_chkLaunchNow);
 
-            this.Controls.Add(_page0);
-            this.Controls.Add(_page1);
-            this.Controls.Add(_page2);
-            this.Controls.Add(_page3);
+            _contentArea.Controls.Add(_page0);
+            _contentArea.Controls.Add(_page1);
+            _contentArea.Controls.Add(_page2);
+            _contentArea.Controls.Add(_page3);
+        }
+
+        private string GetFriendlyOsName()
+        {
+            try
+            {
+                using (RegistryKey rk = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    if (rk != null)
+                    {
+                        string prod = Convert.ToString(rk.GetValue("ProductName", ""));
+                        string build = Convert.ToString(rk.GetValue("CurrentBuild", ""));
+                        if (!string.IsNullOrEmpty(prod)) return string.Format("{0} (Build {1})", prod, build);
+                    }
+                }
+            }
+            catch { }
+            return Environment.OSVersion.VersionString;
         }
 
         private Panel MakePage()
@@ -380,7 +494,7 @@ namespace MSServerMonitorSetup
             return p;
         }
 
-        private static GraphicsPath RoundedPath(Rectangle r, int radius)
+        public static GraphicsPath RoundedPath(Rectangle r, int radius)
         {
             GraphicsPath gp = new GraphicsPath();
             int d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
@@ -412,7 +526,7 @@ namespace MSServerMonitorSetup
             else if (step == 1)
             {
                 _lblStepTitle.Text = "INSTALLATION OPTIONS";
-                _lblStepSub.Text = "Step 2 of 4 — Choose install folder and shortcuts";
+                _lblStepSub.Text = "Step 2 of 4 — Choose install folder & shortcuts";
                 _btnBack.Enabled = true;
                 _btnNext.Enabled = true;
                 _btnNext.Text = _alreadyInstalled ? "Upgrade >" : "Install >";
@@ -421,7 +535,7 @@ namespace MSServerMonitorSetup
             else if (step == 2)
             {
                 _lblStepTitle.Text = "INSTALLING MS SERVER MONITOR";
-                _lblStepSub.Text = "Step 3 of 4 — Extracting files and registering service";
+                _lblStepSub.Text = "Step 3 of 4 — Extracting files & registering service";
                 _btnBack.Enabled = false;
                 _btnNext.Enabled = false;
                 _btnCancel.Enabled = false;
@@ -522,31 +636,26 @@ namespace MSServerMonitorSetup
         private CheckBox MakeCheck(Panel parent, string text, bool isChecked, ref int y)
         {
             CheckBox cb = new CheckBox();
+            cb.UseMnemonic = false;
             cb.Text = text;
             cb.Checked = isChecked;
-            cb.SetBounds(24, y, 495, 24);
+            cb.SetBounds(26, y, 520, 24);
             cb.ForeColor = this.ForeColor;
             parent.Controls.Add(cb);
             y += 30;
             return cb;
         }
 
-        private Button MakeBtn(string text, int x, int y, int w, Color bg)
+        private WizardPillButton MakeBtn(string text, int x, int y, int w, Color bg, Color hover, Color fg)
         {
-            Button b = new Button();
+            WizardPillButton b = new WizardPillButton();
             b.Text = text;
-            b.SetBounds(x, y, w, 32);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 0;
-            b.BackColor = bg;
-            b.ForeColor = Color.White;
-            b.Font = new Font("Segoe UI Semibold", 9.2f);
-            b.Cursor = Cursors.Hand;
-            b.HandleCreated += delegate
-            {
-                using (GraphicsPath gp = RoundedPath(new Rectangle(0, 0, b.Width, b.Height), 14))
-                    b.Region = new Region(gp);
-            };
+            b.SetBounds(x, y, w, 34);
+            b.CornerRadius = 15;
+            b.FillColor = bg;
+            b.HoverColor = hover;
+            b.BorderColor = Color.FromArgb(50, 58, 74);
+            b.ForeColor = fg;
             return b;
         }
     }
@@ -611,7 +720,7 @@ namespace MSServerMonitorSetup
             using (RegistryKey uninst = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MSServerMonitor"))
             {
                 uninst.SetValue("DisplayName", "MS Server Monitor");
-                uninst.SetValue("DisplayVersion", "2.5.2");
+                uninst.SetValue("DisplayVersion", "2.5.3");
                 uninst.SetValue("Publisher", "MS");
                 uninst.SetValue("DisplayIcon", icoPath);
                 uninst.SetValue("InstallLocation", installDir);
