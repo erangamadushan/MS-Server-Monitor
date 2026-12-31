@@ -47,8 +47,7 @@ namespace MSServerMonitor
         private TextBox _txtSearch;
         private Label _lblCountdown;
         private Button _btnAddTop;
-        private Button _btnViewAlertsTop;
-        private Button _btnUpdateTop;
+        private Button _btnBellTop;
 
         // Hero
         private Label _lblHeroWelcome;
@@ -269,15 +268,15 @@ namespace MSServerMonitor
             sysWrap.BackColor = Theme.Sidebar;
 
             Label lblSys = MakeSideHeader("SYSTEM", 8);
-            _navUpdate = MakeNav("Check for Updates", "↑", 30);
-            _navUpdate.Click += OnUpdateClick;
-            NavButton navExport = MakeNav("Export Report", "⭳", 68);
+            NavButton navExport = MakeNav("Export Report", "⭳", 30);
             navExport.Click += OnExportClick;
+            _navUpdate = MakeNav("Check for Updates", "↑", 68);
+            _navUpdate.Click += OnUpdateClick;
             NavButton navSettings = MakeNav("Settings", "⚙", 106);
             navSettings.Click += OnSettingsClick;
             sysWrap.Controls.Add(lblSys);
-            sysWrap.Controls.Add(_navUpdate);
             sysWrap.Controls.Add(navExport);
+            sysWrap.Controls.Add(_navUpdate);
             sysWrap.Controls.Add(navSettings);
 
             // Main nav section
@@ -390,25 +389,19 @@ namespace MSServerMonitor
             searchCard.Controls.Add(lblShortcut);
             tb.Controls.Add(searchCard);
 
-            // Right controls
+            // Right controls (standard quick actions only — Settings/Updates/Export live in Sidebar)
             FlowLayoutPanel rightFlow = new FlowLayoutPanel();
             rightFlow.Dock = DockStyle.Right;
-            rightFlow.Width = 590;
+            rightFlow.Width = 420;
             rightFlow.FlowDirection = FlowDirection.RightToLeft;
             rightFlow.Padding = new Padding(0, 11, 22, 0);
             rightFlow.WrapContents = false;
 
-            Button btnSettings = MakeTopBtn("⚙", Theme.Card, Theme.Border, Theme.TextMuted, 34);
-            btnSettings.Click += OnSettingsClick;
+            _btnBellTop = MakeTopBtn("🔔", Theme.Card, Theme.Border, Theme.TextMuted, 36);
+            _btnBellTop.Click += delegate { SwitchPage("Alerts"); };
 
-            Button btnRefresh = MakeTopBtn("↻", Theme.Card, Theme.Border, Theme.TextMuted, 34);
+            Button btnRefresh = MakeTopBtn("↻ Refresh", Theme.Card, Theme.Border, Theme.TextPrimary, 86);
             btnRefresh.Click += delegate { TriggerRefreshAsync(); };
-
-            _btnUpdateTop = MakeTopBtn("↑ Update", Theme.Card, Theme.Border, Theme.TextPrimary, 86);
-            _btnUpdateTop.Click += OnUpdateClick;
-
-            _btnViewAlertsTop = MakeTopBtn("⚠ View Alerts", Theme.Card, Theme.Border, Theme.TextPrimary, 110);
-            _btnViewAlertsTop.Click += delegate { SwitchPage("Alerts"); };
 
             _btnAddTop = MakeTopBtn("+ Add Check", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 110);
             _btnAddTop.Click += OnAddClick;
@@ -420,10 +413,8 @@ namespace MSServerMonitor
             _lblCountdown.AutoSize = true;
             _lblCountdown.Margin = new Padding(8, 9, 10, 0);
 
-            rightFlow.Controls.Add(btnSettings);
+            rightFlow.Controls.Add(_btnBellTop);
             rightFlow.Controls.Add(btnRefresh);
-            rightFlow.Controls.Add(_btnUpdateTop);
-            rightFlow.Controls.Add(_btnViewAlertsTop);
             rightFlow.Controls.Add(_btnAddTop);
             rightFlow.Controls.Add(_lblCountdown);
             tb.Controls.Add(rightFlow);
@@ -818,7 +809,10 @@ namespace MSServerMonitor
             _lblHeroSub.Text = string.Format(
                 "Host health at {0:F1}%  •  OK: {1}  |  WARN: {2}  |  CRIT: {3}  |  Uptime: {4}  |  {5}",
                 healthPct, snap.OkCount, snap.WarnCount, snap.CritCount, snap.Host.Uptime, snap.Host.OsName);
-            _lblSideSub.Text = snap.Host.LocalIps;
+            string firstIp = snap.Host.LocalIps ?? "-";
+            int commaIdx = firstIp.IndexOf(',');
+            if (commaIdx > 0) firstIp = firstIp.Substring(0, commaIdx).Trim();
+            _lblSideSub.Text = string.Format("{0} • v{1}", firstIp, AppInfo.Version);
 
             // KPI Cards
             _kpiChecks.ValueText = total.ToString();
@@ -902,7 +896,9 @@ namespace MSServerMonitor
 
             _navAlerts.BadgeCount = issues.Count;
             _navAlerts.Invalidate();
-            _btnViewAlertsTop.Text = issues.Count > 0 ? string.Format("⚠ Alerts ({0})", issues.Count) : "⚠ View Alerts";
+            _btnBellTop.ForeColor = issues.Count > 0 ? (snap.CritCount > 0 ? Theme.Red : Theme.Amber) : Theme.TextMuted;
+            _btnBellTop.FlatAppearance.BorderColor = issues.Count > 0 ? (snap.CritCount > 0 ? Theme.Red : Theme.Amber) : Theme.Border;
+            _btnBellTop.BackColor = issues.Count > 0 ? (snap.CritCount > 0 ? Theme.RedBg : Theme.AmberBg) : Theme.Card;
 
             if (issues.Count == 0)
             {
@@ -1393,11 +1389,8 @@ namespace MSServerMonitor
                         this.BeginInvoke((MethodInvoker)delegate
                         {
                             _navUpdate.BadgeCount = 1;
+                            _navUpdate.Text = "Update v" + res.LatestVersion;
                             _navUpdate.Invalidate();
-                            _btnUpdateTop.Text = "↑ v" + res.LatestVersion;
-                            _btnUpdateTop.BackColor = Theme.GreenBg;
-                            _btnUpdateTop.FlatAppearance.BorderColor = Theme.Green;
-                            _btnUpdateTop.ForeColor = Theme.Green;
                             AddLog(StatusLevel.INFO, "Updater", "New version available: v" + res.LatestVersion);
                         });
                     }
