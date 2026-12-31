@@ -20,7 +20,6 @@ namespace MSServerMonitor
         private bool _isRefreshing;
         private bool _forceExit;
         private int _countdown;
-        private int _fastTick;
         private string _activePage = "Dashboard";
         private string _summaryFilter = "All"; // All, Tracked, Infra, Alerts
         private string _searchQuery = "";
@@ -45,7 +44,6 @@ namespace MSServerMonitor
 
         // Top bar
         private TextBox _txtSearch;
-        private Label _lblCountdown;
 
         // Hero
         private Label _lblHeroWelcome;
@@ -546,7 +544,7 @@ namespace MSServerMonitor
             // Right controls (standard quick actions only — Settings/Updates/Export live in Sidebar)
             FlowLayoutPanel rightFlow = new FlowLayoutPanel();
             rightFlow.Dock = DockStyle.Right;
-            rightFlow.Width = 420;
+            rightFlow.Width = 280;
             rightFlow.FlowDirection = FlowDirection.RightToLeft;
             rightFlow.Padding = new Padding(0, 11, 22, 0);
             rightFlow.WrapContents = false;
@@ -563,17 +561,9 @@ namespace MSServerMonitor
             _btnAddTop.CornerRadius = 16;
             _btnAddTop.Click += OnAddClick;
 
-            _lblCountdown = new Label();
-            _lblCountdown.Text = "Next: 60s";
-            _lblCountdown.ForeColor = Theme.TextDim;
-            _lblCountdown.Font = new Font("Segoe UI", 8.5f);
-            _lblCountdown.AutoSize = true;
-            _lblCountdown.Margin = new Padding(8, 9, 10, 0);
-
             rightFlow.Controls.Add(_btnBellTop);
             rightFlow.Controls.Add(btnRefresh);
             rightFlow.Controls.Add(_btnAddTop);
-            rightFlow.Controls.Add(_lblCountdown);
             tb.Controls.Add(rightFlow);
 
             return tb;
@@ -905,10 +895,8 @@ namespace MSServerMonitor
 
         private void OnTimerTick(object sender, EventArgs e)
         {
-            _fastTick++;
-            if (_fastTick >= 2 && !_isRefreshing && _lastSnap != null)
+            if (!_isRefreshing && _lastSnap != null)
             {
-                _fastTick = 0;
                 AutoDiscovery.SampleFastTelemetry(_lastSnap.Host);
                 UpdateLiveResourceViews(_lastSnap.Host);
                 RecordTelemetry(_lastSnap.Host);
@@ -921,10 +909,6 @@ namespace MSServerMonitor
             {
                 _countdown = _cfg.RefreshIntervalSeconds;
                 TriggerRefreshAsync();
-            }
-            else
-            {
-                _lblCountdown.Text = string.Format("Next: {0}s", _countdown);
             }
         }
 
@@ -979,7 +963,6 @@ namespace MSServerMonitor
         {
             if (_isRefreshing) return;
             _isRefreshing = true;
-            _lblCountdown.Text = "Probing...";
 
             Thread t = new Thread(delegate()
             {
@@ -998,7 +981,6 @@ namespace MSServerMonitor
             _lastSnap = snap;
             _isRefreshing = false;
             _countdown = _cfg.RefreshIntervalSeconds;
-            _lblCountdown.Text = string.Format("Updated {0} | {1}s", snap.Timestamp.ToString("HH:mm:ss"), _countdown);
 
             RecordTelemetry(snap.Host);
 
