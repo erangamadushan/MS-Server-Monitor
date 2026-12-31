@@ -1,0 +1,233 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace SVGServerMonitor
+{
+    internal static class Program
+    {
+        [STAThread]
+        private static int Main(string[] args)
+        {
+            bool testMode = false;
+            bool jsonMode = false;
+            bool minimized = false;
+            bool portable = false;
+            bool uninstall = false;
+            bool silent = false;
+
+            if (args != null)
+            {
+                foreach (string a in args)
+                {
+                    string low = (a ?? "").Trim().ToLowerInvariant();
+                    if (low == "--test" || low == "-testonly" || low == "--cli") testMode = true;
+                    else if (low == "--json") jsonMode = true;
+                    else if (low == "--minimized" || low == "-m") minimized = true;
+                    else if (low == "--portable") portable = true;
+                    else if (low == "--uninstall" || low == "/uninstall") uninstall = true;
+                    else if (low == "--silent" || low == "/s") silent = true;
+                }
+            }
+
+            if (File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "portable.flag")))
+                portable = true;
+
+            if (uninstall)
+            {
+                return RunUninstall(silent);
+            }
+
+            string configPath = ConfigManager.GetConfigPath(portable);
+            MonitorConfig cfg = ConfigManager.Load(configPath);
+
+            if (testMode || jsonMode)
+            {
+                if (!Console.IsOutputRedirected) AttachConsole(-1);
+                MonitorSnapshot snap = AutoDiscovery.CollectSnapshot(cfg, configPath);
+                if (jsonMode)
+                {
+                    JavaScriptSerializer js = new JavaScriptSerializer();
+                    js.MaxJsonLength = int.MaxValue;
+                    Console.WriteLine(JsonPrettyHelper.FormatJson(js.Serialize(snap)));
+                }
+                else
+                {
+                    PrintCliReport(snap, configPath);
+                }
+                if (snap.CritCount > 0) return 2;
+                if (snap.WarnCount > 0) return 1;
+                return 0;
+            }
+
+            bool createdNew;
+            using (Mutex mutex = new Mutex(true, @"Global\SVGServerMonitor_SingleInstance", out createdNew))
+            {
+                if (!createdNew)
+                {
+                    NativeMethods.PostMessage(NativeMethods.HWND_BROADCAST, DashboardForm.WM_SHOWME, IntPtr.Zero, IntPtr.Zero);
+                    return 0;
+                }
+
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new DashboardForm(cfg, configPath, minimized));
+            }
+            return 0;
+        }
+
+        private static void PrintCliReport(MonitorSnapshot snap, string configPath)
+        {
+            Console.WriteLine("======================================================================");
+            Console.WriteLine(string.Format("SVG SERVER MONITOR | {0} | {1}", snap.Host.Hostname, snap.Timestamp.ToString("yyyy-MM-dd HH:mm:ss")));
+            Console.WriteLine(string.Format("OS: {0} | {1} | Up: {2}", snap.Host.OsName, snap.Host.DomainOrWorkgroup, snap.Host.Uptime));
+            Console.WriteLine(string.Format("CPU: {0} | RAM: {1} | IP: {2}", snap.Host.CpuUsage, snap.Host.RamUsage, snap.Host.LocalIps));
+            Console.WriteLine(string.Format("Config: {0}", configPath));
+            Console.WriteLine(string.Format("Summary: OK={0} | WARN={1} | CRIT={2} | INFO={3}", snap.OkCount, snap.WarnCount, snap.CritCount, snap.InfoCount));
+            Console.WriteLine("----------------------------------------------------------------------");
+            Console.WriteLine("[TRACKED SERVICES & EXPIRATIONS]");
+            foreach (TrackedResult tr in snap.Tracked)
+            {
+                Console.WriteLine(string.Format("  [{0,-4}] {1,-15} | {2,-28} | {3,-24} | Exp: {4} ({5})",
+                    tr.Status, tr.Category, tr.Name, tr.ProbeStatus, tr.ExpiryDisplay, tr.DaysLeftDisplay));
+            }
+            Console.WriteLine("----------------------------------------------------------------------");
+            Console.WriteLine("[INFRASTRUCTURE HEALTH]");
+            foreach (InfraResult ir in snap.Infra)
+            {
+                Console.WriteLine(string.Format("  [{0,-4}] {1,-26} | {2} -- {3}",
+                    ir.Status, ir.Component, ir.Summary, ir.Details));
+            }
+            Console.WriteLine("======================================================================");
+        }
+
+        private static bool IsAdministrator()
+        {
+            try
+            {
+                WindowsIdentity id = WindowsIdentity.GetCurrent();
+                WindowsPrincipal p = new WindowsPrincipal(id);
+                return p.IsInRole(WindowsBuiltInRole.Administrator);
+            }
+            catch { return false; }
+        }
+
+        private static int RunUninstall(bool silent)
+        {
+            if (!IsAdministrator())
+            {
+                try
+                {
+                    ProcessStartInfo elev = new ProcessStartInfo(Application.ExecutablePath,
+                        silent ? "--uninstall --silent" : "--uninstall");
+                    elev.Verb = "runas";
+                    elev.UseShellExecute = true;
+                    Process.Start(elev);
+                }
+                catch { }
+                return 0;
+            }
+
+            if (!silent)
+            {
+                DialogResult dr = MessageBox.Show(
+                    "Uninstall SVG Server Monitor from this server?\n\nYour custom config in ProgramData can be kept or removed next.",
+                    "Uninstall SVG Server Monitor",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+                if (dr != DialogResult.Yes) return 0;
+            }
+
+            bool removeData = false;
+            if (!silent)
+            {
+                DialogResult drData = MessageBox.Show(
+                    "Also delete saved monitor configuration (ProgramData\\SVG Server Monitor)?",
+                    "Remove Configuration?",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question);
+                removeData = (drData == DialogResult.Yes);
+            }
+
+            // Kill running instances (except self)
+            int myPid = Process.GetCurrentProcess().Id;
+            foreach (Process p in Process.GetProcessesByName("SVGServerMonitor"))
+            {
+                if (p.Id != myPid)
+                {
+                    try { p.Kill(); p.WaitForExit(2000); } catch { }
+                }
+            }
+
+            // Remove Run keys
+            try
+            {
+                using (RegistryKey rk = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
+                {
+                    if (rk != null) rk.DeleteValue("SVGServerMonitor", false);
+                }
+            }
+            catch { }
+            try
+            {
+                using (RegistryKey rk = Registry.CurrentUser.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true))
+                {
+                    if (rk != null) rk.DeleteValue("SVGServerMonitor", false);
+                }
+            }
+            catch { }
+
+            // Remove Uninstall entry
+            try
+            {
+                Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SVGServerMonitor", false);
+            }
+            catch { }
+
+            // Remove Desktop and Start Menu shortcuts
+            TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), "SVG Server Monitor.lnk"));
+            TryDeleteFile(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "SVG Server Monitor.lnk"));
+            string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), @"Programs\SVG Server Monitor");
+            try { if (Directory.Exists(startDir)) Directory.Delete(startDir, true); } catch { }
+
+            if (removeData)
+            {
+                string dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SVG Server Monitor");
+                try { if (Directory.Exists(dataDir)) Directory.Delete(dataDir, true); } catch { }
+            }
+
+            // Self-delete install dir after exit
+            string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe",
+                    string.Format("/c ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"{0}\"", appDir));
+                psi.CreateNoWindow = true;
+                psi.UseShellExecute = false;
+                Process.Start(psi);
+            }
+            catch { }
+
+            if (!silent)
+            {
+                MessageBox.Show("SVG Server Monitor has been uninstalled.", "Uninstall Complete",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            return 0;
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); } catch { }
+        }
+
+        [DllImport("kernel32.dll")]
+        private static extern bool AttachConsole(int dwProcessId);
+    }
+}

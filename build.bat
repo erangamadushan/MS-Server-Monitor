@@ -1,0 +1,57 @@
+@echo off
+setlocal
+set "ROOT=%~dp0"
+set "CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+
+if not exist "%CSC%" (
+    echo [ERROR] .NET Framework 4.x csc.exe not found at %CSC%
+    exit /b 1
+)
+
+if not exist "%ROOT%build" mkdir "%ROOT%build"
+if not exist "%ROOT%dist" mkdir "%ROOT%dist"
+if not exist "%ROOT%assets" mkdir "%ROOT%assets"
+
+echo [1/4] Building icon generator...
+"%CSC%" /nologo /optimize+ /out:"%ROOT%build\MakeIcon.exe" ^
+    /r:System.Drawing.dll ^
+    "%ROOT%src\Models.cs" "%ROOT%src\IconHelper.cs" "%ROOT%tools\MakeIcon.cs"
+if errorlevel 1 exit /b 1
+
+"%ROOT%build\MakeIcon.exe" "%ROOT%assets\SVGServerMonitor.ico"
+if errorlevel 1 exit /b 1
+
+echo [2/4] Compiling SVGServerMonitor.exe...
+"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\SVGServerMonitor.ico" ^
+    /out:"%ROOT%dist\SVGServerMonitor.exe" ^
+    /r:System.dll ^
+    /r:System.Core.dll ^
+    /r:System.Drawing.dll ^
+    /r:System.Windows.Forms.dll ^
+    /r:System.ServiceProcess.dll ^
+    /r:System.Management.dll ^
+    /r:System.Web.Extensions.dll ^
+    "%ROOT%src\Models.cs" ^
+    "%ROOT%src\IconHelper.cs" ^
+    "%ROOT%src\ConfigManager.cs" ^
+    "%ROOT%src\Probes.cs" ^
+    "%ROOT%src\AutoDiscovery.cs" ^
+    "%ROOT%src\Dialogs.cs" ^
+    "%ROOT%src\DashboardForm.cs" ^
+    "%ROOT%src\Program.cs"
+if errorlevel 1 exit /b 1
+
+echo [3/4] Compiling SVGServerMonitor-Setup.exe (embedded installer)...
+"%CSC%" /nologo /target:winexe /optimize+ /win32icon:"%ROOT%assets\SVGServerMonitor.ico" ^
+    /out:"%ROOT%dist\SVGServerMonitor-Setup.exe" ^
+    /r:System.dll ^
+    /r:System.Drawing.dll ^
+    /r:System.Windows.Forms.dll ^
+    /resource:"%ROOT%dist\SVGServerMonitor.exe",SVGServerMonitor.exe ^
+    /resource:"%ROOT%assets\SVGServerMonitor.ico",SVGServerMonitor.ico ^
+    "%ROOT%installer\SetupForm.cs"
+if errorlevel 1 exit /b 1
+
+echo [4/4] Done! Output in %ROOT%dist\:
+dir /b "%ROOT%dist\"
+endlocal

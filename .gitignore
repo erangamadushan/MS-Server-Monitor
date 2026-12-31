@@ -1,0 +1,5 @@
+build/
+*.log
+*.tmp
+config.json
+dist/config.json
