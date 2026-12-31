@@ -586,7 +586,7 @@ namespace MSServerMonitor
             // Right controls (standard quick actions only — Settings/Updates/Export live in Sidebar)
             FlowLayoutPanel rightFlow = new FlowLayoutPanel();
             rightFlow.Dock = DockStyle.Right;
-            rightFlow.Width = 280;
+            rightFlow.Width = 310;
             rightFlow.FlowDirection = FlowDirection.RightToLeft;
             rightFlow.Padding = new Padding(0, 11, 22, 0);
             rightFlow.WrapContents = false;
@@ -906,14 +906,15 @@ namespace MSServerMonitor
             {
                 Dock = DockStyle.Top,
                 Height = 56,
-                Padding = new Padding(12, 10, 12, 10),
+                Padding = new Padding(12, 11, 12, 11),
                 Margin = new Padding(0, 6, 0, 10)
             };
 
             FlowLayoutPanel leftFlow = new FlowLayoutPanel
             {
                 Dock = DockStyle.Left,
-                Width = 540,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false,
                 BackColor = Theme.Card
@@ -921,51 +922,50 @@ namespace MSServerMonitor
 
             _cmbRouters = new ComboBox
             {
-                Width = 215,
+                Width = 185,
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 BackColor = Theme.CardAlt,
                 ForeColor = Theme.TextPrimary,
                 Font = new Font("Segoe UI", 9f),
-                Margin = new Padding(0, 4, 8, 0)
+                Margin = new Padding(0, 4, 6, 0)
             };
             RefreshRouterCombo();
             _cmbRouters.SelectedIndexChanged += delegate { if (_activePage == "Router") TriggerLanScanAsync(); };
 
-            PillButton btnAddRouter = MakeTopBtn("+ Router", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 82);
+            PillButton btnAddRouter = MakeTopBtn("+ Router", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 78);
             btnAddRouter.Click += OnAddRouterClick;
-            PillButton btnEditRouter = MakeTopBtn("Edit", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 58);
+            PillButton btnEditRouter = MakeTopBtn("Edit", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 52);
             btnEditRouter.Click += OnEditRouterClick;
-            PillButton btnDelRouter = MakeTopBtn("Del", Theme.RedBg, Theme.Red, Theme.Red, 50);
+            PillButton btnDelRouter = MakeTopBtn("Del", Theme.RedBg, Theme.Red, Theme.Red, 46);
             btnDelRouter.Click += OnDeleteRouterClick;
-            PillButton btnPortal = MakeTopBtn("Portal", Theme.CardAlt, Theme.Border, Theme.Cyan, 68);
+            PillButton btnPortal = MakeTopBtn("Portal", Theme.CardAlt, Theme.Border, Theme.Cyan, 62);
             btnPortal.Click += OnOpenRouterPortalClick;
 
             leftFlow.Controls.AddRange(new Control[] { _cmbRouters, btnAddRouter, btnEditRouter, btnDelRouter, btnPortal });
 
             FlowLayoutPanel rightFlow = new FlowLayoutPanel
             {
-                Dock = DockStyle.Right,
-                Width = 480,
+                Dock = DockStyle.Fill,
                 FlowDirection = FlowDirection.RightToLeft,
                 WrapContents = false,
                 BackColor = Theme.Card
             };
 
-            PillButton btnCopyMac = MakeTopBtn("Copy MAC", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 86);
+            PillButton btnCopyMac = MakeTopBtn("Copy MAC", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 82);
             btnCopyMac.Click += OnCopyDeviceMacClick;
-            PillButton btnWol = MakeTopBtn("Wake LAN", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 84);
+            PillButton btnWol = MakeTopBtn("Wake LAN", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 80);
             btnWol.Click += OnWakeOnLanClick;
-            _btnUnblockDev = MakeTopBtn("Unblock", Theme.GreenBg, Theme.Green, Theme.Green, 78);
+            _btnUnblockDev = MakeTopBtn("Unblock", Theme.GreenBg, Theme.Green, Theme.Green, 74);
             _btnUnblockDev.Click += OnUnblockDeviceClick;
-            _btnBlockDev = MakeTopBtn("Block / Remove", Theme.RedBg, Theme.Red, Theme.Red, 118);
+            _btnBlockDev = MakeTopBtn("Block / Remove", Theme.RedBg, Theme.Red, Theme.Red, 112);
             _btnBlockDev.Click += OnBlockDeviceClick;
             _btnScanLan = MakeTopBtn("↻ Scan LAN", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 96);
             _btnScanLan.Click += delegate { TriggerLanScanAsync(); };
 
             rightFlow.Controls.AddRange(new Control[] { btnCopyMac, btnWol, _btnUnblockDev, _btnBlockDev, _btnScanLan });
 
-            barCard.Controls.Add(leftFlow);
             barCard.Controls.Add(rightFlow);
+            barCard.Controls.Add(leftFlow);
 
             // Devices Grid Card
             RoundedCard gridCard = new RoundedCard
