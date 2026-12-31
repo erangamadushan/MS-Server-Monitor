@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -26,22 +27,40 @@ namespace MSServerMonitor
         private TextBox _txtNotes;
         private CheckBox _chkEnabled;
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            WindowChromeHelper.ApplyDwmChrome(this);
+            WindowChromeHelper.UpdateRoundedRegion(this, 16);
+        }
+
         public ServiceEditDialog(ServiceEntry existing)
         {
             ServiceEntry src = existing != null ? existing.Clone() : new ServiceEntry();
             Result = src;
 
             this.Text = existing != null ? "Edit Service / Check" : "Add Service / Check";
-            this.Size = new Size(490, 520);
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.Size = new Size(496, 540);
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = Theme.Canvas;
             this.ForeColor = Theme.TextPrimary;
             this.Font = new Font("Segoe UI", 9.5f);
+            this.DoubleBuffered = true;
 
-            int y = 16;
+            Panel hdr = DialogChrome.CreateHeader(this, this.Text);
+            this.Controls.Add(hdr);
+            this.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 16))
+                using (Pen p = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawPath(p, gp);
+            };
+
+            int y = 58;
             _txtName = AddTextRow("Display Name:", src.Name, ref y);
 
             _cmbCategory = AddComboRow("Category:", new string[] {
@@ -157,15 +176,13 @@ namespace MSServerMonitor
             this.Controls.Add(_chkEnabled);
             y += 40;
 
-            Button btnSave = MakeButton("Save", 265, y, 95, Theme.Accent);
+            PillButton btnSave = MakeButton("Save", 265, y, 96, Theme.Accent, Color.White);
             btnSave.Click += OnSaveClick;
-            Button btnCancel = MakeButton("Cancel", 370, y, 95, Theme.CardAlt);
+            PillButton btnCancel = MakeButton("Cancel", 370, y, 96, Theme.CardAlt, Theme.TextPrimary);
             btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
 
             this.Controls.Add(btnSave);
             this.Controls.Add(btnCancel);
-            this.AcceptButton = btnSave;
-            this.CancelButton = btnCancel;
         }
 
         private void OnSaveClick(object sender, EventArgs e)
@@ -236,17 +253,16 @@ namespace MSServerMonitor
             c.ForeColor = Theme.TextPrimary;
         }
 
-        private Button MakeButton(string text, int x, int y, int w, Color bg)
+        private PillButton MakeButton(string text, int x, int y, int w, Color bg, Color fg)
         {
-            Button b = new Button();
+            PillButton b = new PillButton();
             b.Text = text;
-            b.SetBounds(x, y, w, 32);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 0;
-            b.BackColor = bg;
-            b.ForeColor = Color.White;
-            b.Font = new Font("Segoe UI Semibold", 9.5f);
-            b.Cursor = Cursors.Hand;
+            b.SetBounds(x, y, w, 34);
+            b.CornerRadius = 15;
+            b.FillColor = bg;
+            b.HoverColor = ControlPaint.Light(bg, 0.08f);
+            b.BorderColor = Theme.Border;
+            b.ForeColor = fg;
             return b;
         }
     }
@@ -264,22 +280,39 @@ namespace MSServerMonitor
         private CheckBox _chkAutostart;
         private TextBox _txtIgnored;
 
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            WindowChromeHelper.ApplyDwmChrome(this);
+            WindowChromeHelper.UpdateRoundedRegion(this, 16);
+        }
+
         public SettingsDialog(MonitorConfig cfg, string configPath)
         {
             _cfg = cfg;
             _configPath = configPath;
 
             this.Text = "MS Server Monitor - Settings";
-            this.Size = new Size(500, 460);
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.Size = new Size(504, 492);
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = Theme.Canvas;
             this.ForeColor = Theme.TextPrimary;
             this.Font = new Font("Segoe UI", 9.5f);
+            this.DoubleBuffered = true;
 
-            int y = 18;
+            this.Controls.Add(DialogChrome.CreateHeader(this, "Settings"));
+            this.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 16))
+                using (Pen p = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawPath(p, gp);
+            };
+
+            int y = 58;
             _numRefresh = AddNum("Refresh Interval (sec):", cfg.RefreshIntervalSeconds, 15, 3600, ref y);
             _numDiskWarn = AddNum("Disk Warn Free (%):", cfg.DiskWarnPercentFree, 2, 50, ref y);
             _numDiskCrit = AddNum("Disk Crit Free (%):", cfg.DiskCritPercentFree, 1, 30, ref y);
@@ -306,15 +339,15 @@ namespace MSServerMonitor
             this.Controls.Add(_txtIgnored);
             y += 100;
 
-            Button btnFolder = MakeBtn("Open Config Folder", 18, y, 150, Theme.CardAlt);
+            PillButton btnFolder = MakeBtn("Open Config Folder", 18, y, 155, Theme.CardAlt, Theme.TextPrimary);
             btnFolder.Click += delegate
             {
                 try { Process.Start("explorer.exe", Path.GetDirectoryName(_configPath)); } catch { }
             };
 
-            Button btnSave = MakeBtn("Save", 272, y, 92, Theme.Accent);
+            PillButton btnSave = MakeBtn("Save", 272, y, 94, Theme.Accent, Color.White);
             btnSave.Click += OnSave;
-            Button btnCancel = MakeBtn("Cancel", 374, y, 92, Theme.CardAlt);
+            PillButton btnCancel = MakeBtn("Cancel", 374, y, 94, Theme.CardAlt, Theme.TextPrimary);
             btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
 
             this.Controls.Add(btnFolder);
@@ -431,18 +464,63 @@ namespace MSServerMonitor
             return cb;
         }
 
-        private Button MakeBtn(string text, int x, int y, int w, Color bg)
+        private PillButton MakeBtn(string text, int x, int y, int w, Color bg, Color fg)
         {
-            Button b = new Button();
+            PillButton b = new PillButton();
             b.Text = text;
-            b.SetBounds(x, y, w, 32);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 0;
-            b.BackColor = bg;
-            b.ForeColor = Color.White;
-            b.Font = new Font("Segoe UI Semibold", 9.5f);
-            b.Cursor = Cursors.Hand;
+            b.SetBounds(x, y, w, 34);
+            b.CornerRadius = 15;
+            b.FillColor = bg;
+            b.HoverColor = ControlPaint.Light(bg, 0.08f);
+            b.BorderColor = Theme.Border;
+            b.ForeColor = fg;
             return b;
+        }
+    }
+
+    internal static class DialogChrome
+    {
+        public static Panel CreateHeader(Form dlg, string title)
+        {
+            Panel p = new Panel();
+            p.Dock = DockStyle.Top;
+            p.Height = 42;
+            p.BackColor = Theme.Sidebar;
+            p.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen pen = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawLine(pen, 0, p.Height - 1, p.Width, p.Height - 1);
+            };
+            p.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) WindowChromeHelper.DragMove(dlg);
+            };
+
+            Label lbl = new Label();
+            lbl.Text = title;
+            lbl.Font = new Font("Segoe UI Semibold", 10f);
+            lbl.ForeColor = Theme.TextPrimary;
+            lbl.AutoSize = true;
+            lbl.Location = new Point(16, 11);
+            lbl.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) WindowChromeHelper.DragMove(dlg);
+            };
+
+            PillButton btnX = new PillButton();
+            btnX.Text = "✕";
+            btnX.Size = new Size(28, 26);
+            btnX.CornerRadius = 13;
+            btnX.FillColor = Theme.CardAlt;
+            btnX.HoverColor = Color.FromArgb(185, 28, 28);
+            btnX.BorderColor = Color.Transparent;
+            btnX.ForeColor = Theme.TextMuted;
+            btnX.Location = new Point(dlg.Width - 38, 8);
+            btnX.Click += delegate { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
+
+            p.Controls.Add(lbl);
+            p.Controls.Add(btnX);
+            return p;
         }
     }
 }

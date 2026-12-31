@@ -46,8 +46,6 @@ namespace MSServerMonitor
         // Top bar
         private TextBox _txtSearch;
         private Label _lblCountdown;
-        private Button _btnAddTop;
-        private Button _btnBellTop;
 
         // Hero
         private Label _lblHeroWelcome;
@@ -75,17 +73,20 @@ namespace MSServerMonitor
         private Panel _pageSingleGrid;
         private Label _lblPageTitle;
         private FlowLayoutPanel _pageToolbar;
-        private Button _btnGridAdd;
-        private Button _btnGridEdit;
-        private Button _btnGridDelete;
-        private Button _btnGridRenew;
+        private PillButton _btnGridAdd;
+        private PillButton _btnGridEdit;
+        private PillButton _btnGridDelete;
+        private PillButton _btnGridRenew;
 
         private DataGridView _gridSummary;
         private DataGridView _gridDetail;
-        private Button _btnSumAll;
-        private Button _btnSumTracked;
-        private Button _btnSumInfra;
-        private Button _btnSumAlerts;
+        private PillButton _btnSumAll;
+        private PillButton _btnSumTracked;
+        private PillButton _btnSumInfra;
+        private PillButton _btnSumAlerts;
+        private PillButton _btnAddTop;
+        private PillButton _btnBellTop;
+        private PillButton _btnMaxWin;
 
         private NotifyIcon _trayIcon;
         private System.Windows.Forms.Timer _timer;
@@ -116,15 +117,41 @@ namespace MSServerMonitor
             CheckUpdatesBackground();
         }
 
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.Style |= 0x00020000; // WS_MINIMIZEBOX for taskbar toggle
+                return cp;
+            }
+        }
+
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             try { NativeMethods.ChangeWindowMessageFilterEx(this.Handle, WM_SHOWME, 1, IntPtr.Zero); } catch { }
+            WindowChromeHelper.ApplyDwmChrome(this);
+            WindowChromeHelper.UpdateRoundedRegion(this, 18);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (this.IsHandleCreated)
+            {
+                this.MaximizedBounds = Screen.FromHandle(this.Handle).WorkingArea;
+                WindowChromeHelper.UpdateRoundedRegion(this, 18);
+                if (_btnMaxWin != null)
+                    _btnMaxWin.Text = (this.WindowState == FormWindowState.Maximized) ? "❐" : "□";
+                this.Invalidate();
+            }
         }
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == WM_SHOWME) RestoreFromTray();
+            if (m.Msg == WM_SHOWME) { RestoreFromTray(); return; }
+            if (WindowChromeHelper.HandleResizeHitTest(this, ref m, 7)) return;
             base.WndProc(ref m);
         }
 
@@ -142,18 +169,27 @@ namespace MSServerMonitor
         private void InitializeUi()
         {
             this.Text = string.Format("MS Server Monitor v{0} - {1}", AppInfo.Version, Environment.MachineName);
-            this.Size = new Size(1340, 860);
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.Size = new Size(1340, 880);
             this.MinimumSize = new Size(1060, 680);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = Theme.Canvas;
             this.ForeColor = Theme.TextPrimary;
             this.Font = new Font("Segoe UI", 9.5f);
+            this.Padding = new Padding(1);
+            this.DoubleBuffered = true;
             this.Icon = IconHelper.CreateStatusIcon(StatusLevel.OK);
 
-            // 1. Left Sidebar
+            // 0. Custom Curvy Dark Window Title Bar
+            Panel winTitleBar = BuildWindowTitleBar();
+
+            // 1. Body Container (Sidebar + Right Content)
+            Panel bodyWrap = new Panel();
+            bodyWrap.Dock = DockStyle.Fill;
+            bodyWrap.BackColor = Theme.Canvas;
+
             Panel sidebar = BuildSidebar();
 
-            // 2. Main Right Area
             Panel rightMain = new Panel();
             rightMain.Dock = DockStyle.Fill;
             rightMain.BackColor = Theme.Canvas;
@@ -173,12 +209,130 @@ namespace MSServerMonitor
             rightMain.Controls.Add(_contentHost);
             rightMain.Controls.Add(topBar);
 
-            this.Controls.Add(rightMain);
-            this.Controls.Add(sidebar);
+            bodyWrap.Controls.Add(rightMain);
+            bodyWrap.Controls.Add(sidebar);
+
+            this.Controls.Add(bodyWrap);
+            this.Controls.Add(winTitleBar);
+            this.Paint += delegate(object s, PaintEventArgs e)
+            {
+                if (this.WindowState == FormWindowState.Maximized) return;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 18))
+                using (Pen p = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawPath(p, gp);
+            };
             this.Load += delegate { _lblHeroUser.Location = new Point(_lblHeroWelcome.Right - 4, 2); };
             this.FormClosing += OnFormClosing;
 
             SwitchPage("Dashboard");
+        }
+
+        private Panel BuildWindowTitleBar()
+        {
+            Panel bar = new Panel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 38;
+            bar.BackColor = Theme.Sidebar;
+            Bitmap logo = IconHelper.LoadEmbeddedLogo(null);
+
+            bar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                if (logo != null)
+                    e.Graphics.DrawImage(logo, new Rectangle(14, 9, 20, 20));
+                using (Pen p = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawLine(p, 0, bar.Height - 1, bar.Width, bar.Height - 1);
+            };
+
+            Label lblWinTitle = new Label();
+            lblWinTitle.Text = string.Format("MS Server Monitor  v{0}  •  {1}", AppInfo.Version, Environment.MachineName);
+            lblWinTitle.Font = new Font("Segoe UI Semibold", 8.8f);
+            lblWinTitle.ForeColor = Theme.TextMuted;
+            lblWinTitle.AutoSize = true;
+            lblWinTitle.Location = new Point(42, 10);
+
+            bar.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left)
+                {
+                    if (e.Clicks == 2) ToggleMaximize();
+                    else WindowChromeHelper.DragMove(this);
+                }
+            };
+            lblWinTitle.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left)
+                {
+                    if (e.Clicks == 2) ToggleMaximize();
+                    else WindowChromeHelper.DragMove(this);
+                }
+            };
+
+            FlowLayoutPanel winBtns = new FlowLayoutPanel();
+            winBtns.Dock = DockStyle.Right;
+            winBtns.Width = 124;
+            winBtns.FlowDirection = FlowDirection.RightToLeft;
+            winBtns.Padding = new Padding(0, 6, 12, 0);
+            winBtns.BackColor = Theme.Sidebar;
+
+            PillButton btnClose = new PillButton
+            {
+                Text = "✕",
+                Size = new Size(30, 26),
+                CornerRadius = 13,
+                FillColor = Theme.CardAlt,
+                HoverColor = Color.FromArgb(185, 28, 28),
+                BorderColor = Color.Transparent,
+                ForeColor = Theme.TextMuted,
+                Font = new Font("Segoe UI", 8.5f),
+                Margin = new Padding(6, 0, 0, 0)
+            };
+            btnClose.Click += delegate { this.Close(); };
+
+            _btnMaxWin = new PillButton
+            {
+                Text = "□",
+                Size = new Size(30, 26),
+                CornerRadius = 13,
+                FillColor = Theme.CardAlt,
+                HoverColor = Color.FromArgb(45, 53, 68),
+                BorderColor = Color.Transparent,
+                ForeColor = Theme.TextMuted,
+                Font = new Font("Segoe UI", 8.8f),
+                Margin = new Padding(6, 0, 0, 0)
+            };
+            _btnMaxWin.Click += delegate { ToggleMaximize(); };
+
+            PillButton btnMin = new PillButton
+            {
+                Text = "─",
+                Size = new Size(30, 26),
+                CornerRadius = 13,
+                FillColor = Theme.CardAlt,
+                HoverColor = Color.FromArgb(45, 53, 68),
+                BorderColor = Color.Transparent,
+                ForeColor = Theme.TextMuted,
+                Font = new Font("Segoe UI", 8.5f),
+                Margin = new Padding(0)
+            };
+            btnMin.Click += delegate { this.WindowState = FormWindowState.Minimized; };
+
+            winBtns.Controls.Add(btnClose);
+            winBtns.Controls.Add(_btnMaxWin);
+            winBtns.Controls.Add(btnMin);
+
+            bar.Controls.Add(lblWinTitle);
+            bar.Controls.Add(winBtns);
+            return bar;
+        }
+
+        private void ToggleMaximize()
+        {
+            this.WindowState = (this.WindowState == FormWindowState.Maximized)
+                ? FormWindowState.Normal
+                : FormWindowState.Maximized;
         }
 
         private Panel BuildSidebar()
@@ -349,10 +503,10 @@ namespace MSServerMonitor
 
             // Search box card
             RoundedCard searchCard = new RoundedCard();
-            searchCard.CornerRadius = 8;
+            searchCard.CornerRadius = 15;
             searchCard.FillColor = Theme.Card;
             searchCard.BorderColor = Theme.Border;
-            searchCard.SetBounds(22, 11, 330, 34);
+            searchCard.SetBounds(22, 10, 336, 34);
 
             Label lblMag = new Label();
             lblMag.Text = "⌕";
@@ -398,12 +552,15 @@ namespace MSServerMonitor
             rightFlow.WrapContents = false;
 
             _btnBellTop = MakeTopBtn("🔔", Theme.Card, Theme.Border, Theme.TextMuted, 36);
+            _btnBellTop.CornerRadius = 16;
             _btnBellTop.Click += delegate { SwitchPage("Alerts"); };
 
-            Button btnRefresh = MakeTopBtn("↻ Refresh", Theme.Card, Theme.Border, Theme.TextPrimary, 86);
+            PillButton btnRefresh = MakeTopBtn("↻ Refresh", Theme.Card, Theme.Border, Theme.TextPrimary, 92);
+            btnRefresh.CornerRadius = 16;
             btnRefresh.Click += delegate { TriggerRefreshAsync(); };
 
-            _btnAddTop = MakeTopBtn("+ Add Check", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 110);
+            _btnAddTop = MakeTopBtn("+ Add Check", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 114);
+            _btnAddTop.CornerRadius = 16;
             _btnAddTop.Click += OnAddClick;
 
             _lblCountdown = new Label();
@@ -532,7 +689,7 @@ namespace MSServerMonitor
             _meterNet = new SegmentedMeterControl { LabelText = "Network Traffic", Dock = DockStyle.Top };
 
             RoundedCard anomalyBox = new RoundedCard();
-            anomalyBox.CornerRadius = 8;
+            anomalyBox.CornerRadius = 12;
             anomalyBox.FillColor = Theme.CardAlt;
             anomalyBox.BorderColor = Theme.Border;
             anomalyBox.Dock = DockStyle.Bottom;
@@ -737,10 +894,13 @@ namespace MSServerMonitor
             RenderSummaryGrid();
         }
 
-        private void StyleFilterPill(Button b, bool active)
+        private void StyleFilterPill(PillButton b, bool active)
         {
-            b.BackColor = active ? Theme.AccentSoft : Theme.CardAlt;
+            b.FillColor = active ? Theme.AccentSoft : Theme.CardAlt;
+            b.HoverColor = active ? Theme.AccentSoft : Color.FromArgb(38, 45, 60);
+            b.BorderColor = active ? Color.FromArgb(124, 45, 18) : Theme.Border;
             b.ForeColor = active ? Theme.Accent : Theme.TextMuted;
+            b.Invalidate();
         }
 
         private void OnTimerTick(object sender, EventArgs e)
@@ -897,8 +1057,9 @@ namespace MSServerMonitor
             _navAlerts.BadgeCount = issues.Count;
             _navAlerts.Invalidate();
             _btnBellTop.ForeColor = issues.Count > 0 ? (snap.CritCount > 0 ? Theme.Red : Theme.Amber) : Theme.TextMuted;
-            _btnBellTop.FlatAppearance.BorderColor = issues.Count > 0 ? (snap.CritCount > 0 ? Theme.Red : Theme.Amber) : Theme.Border;
-            _btnBellTop.BackColor = issues.Count > 0 ? (snap.CritCount > 0 ? Theme.RedBg : Theme.AmberBg) : Theme.Card;
+            _btnBellTop.BorderColor = issues.Count > 0 ? (snap.CritCount > 0 ? Theme.Red : Theme.Amber) : Theme.Border;
+            _btnBellTop.FillColor = issues.Count > 0 ? (snap.CritCount > 0 ? Theme.RedBg : Theme.AmberBg) : Theme.Card;
+            _btnBellTop.Invalidate();
 
             if (issues.Count == 0)
             {
@@ -1179,7 +1340,7 @@ namespace MSServerMonitor
 
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle pill = new Rectangle(e.CellBounds.X + 8, e.CellBounds.Y + 6, e.CellBounds.Width - 16, e.CellBounds.Height - 12);
-            using (GraphicsPath gp = Theme.RoundedPath(pill, 6))
+            using (GraphicsPath gp = Theme.RoundedPath(pill, 10))
             using (SolidBrush bbg = new SolidBrush(bg))
             using (SolidBrush bfg = new SolidBrush(fg))
             using (Font pf = new Font("Segoe UI Semibold", 8.2f))
@@ -1444,33 +1605,29 @@ namespace MSServerMonitor
             }
         }
 
-        private Button MakeTopBtn(string text, Color bg, Color border, Color fg, int width)
+        private PillButton MakeTopBtn(string text, Color bg, Color border, Color fg, int width)
         {
-            Button b = new Button();
+            PillButton b = new PillButton();
             b.Text = text;
             b.Size = new Size(width, 32);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 1;
-            b.FlatAppearance.BorderColor = border;
-            b.BackColor = bg;
+            b.CornerRadius = 15;
+            b.FillColor = bg;
+            b.HoverColor = ControlPaint.Light(bg, 0.08f);
+            b.BorderColor = border;
             b.ForeColor = fg;
             b.Font = new Font("Segoe UI Semibold", 8.8f);
             b.Margin = new Padding(6, 0, 0, 0);
-            b.Cursor = Cursors.Hand;
             return b;
         }
 
-        private Button MakeFilterPill(string text, bool active)
+        private PillButton MakeFilterPill(string text, bool active)
         {
-            Button b = new Button();
+            PillButton b = new PillButton();
             b.Text = text;
-            b.Size = new Size(74, 26);
-            b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 1;
-            b.FlatAppearance.BorderColor = Theme.Border;
+            b.Size = new Size(76, 26);
+            b.CornerRadius = 13;
             b.Font = new Font("Segoe UI Semibold", 8.4f);
             b.Margin = new Padding(6, 4, 0, 0);
-            b.Cursor = Cursors.Hand;
             StyleFilterPill(b, active);
             return b;
         }

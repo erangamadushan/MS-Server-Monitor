@@ -1,8 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
@@ -134,20 +136,42 @@ namespace MSServerMonitorSetup
         private Button _btnNext;
         private Button _btnCancel;
 
+        [DllImport("user32.dll")]
+        private static extern bool ReleaseCapture();
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, int wParam, int lParam);
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            using (GraphicsPath gp = RoundedPath(new Rectangle(0, 0, this.Width, this.Height), 18))
+            {
+                this.Region = new Region(gp);
+            }
+        }
+
         public SetupWizardForm(string defaultDir)
         {
             _defaultDir = defaultDir;
             _alreadyInstalled = File.Exists(Path.Combine(defaultDir, "MSServerMonitor.exe"));
 
-            this.Text = "MS Server Monitor v2.2.1 - Setup";
-            this.Size = new Size(560, 440);
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
+            this.Text = "MS Server Monitor v2.3.0 - Setup";
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.Size = new Size(576, 456);
             this.MaximizeBox = false;
             this.MinimizeBox = true;
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.BackColor = Color.FromArgb(11, 17, 32);
-            this.ForeColor = Color.FromArgb(226, 232, 240);
+            this.BackColor = Color.FromArgb(10, 12, 16);
+            this.ForeColor = Color.FromArgb(244, 247, 252);
             this.Font = new Font("Segoe UI", 9.5f);
+            this.DoubleBuffered = true;
+            this.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath gp = RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 18))
+                using (Pen p = new Pen(Color.FromArgb(38, 45, 58), 1f))
+                    e.Graphics.DrawPath(p, gp);
+            };
 
             try
             {
@@ -173,30 +197,42 @@ namespace MSServerMonitorSetup
             _headerPanel = new Panel();
             _headerPanel.Dock = DockStyle.Top;
             _headerPanel.Height = 76;
-            _headerPanel.BackColor = Color.FromArgb(15, 23, 42);
+            _headerPanel.BackColor = Color.FromArgb(14, 17, 23);
             _headerPanel.Paint += delegate(object s, PaintEventArgs e)
             {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 if (_logoImg != null)
                 {
-                    e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                    e.Graphics.DrawImage(_logoImg, new Rectangle(18, 15, 44, 44));
+                    e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    e.Graphics.DrawImage(_logoImg, new Rectangle(20, 16, 42, 42));
                 }
+                using (Pen p = new Pen(Color.FromArgb(38, 45, 58), 1f))
+                    e.Graphics.DrawLine(p, 0, _headerPanel.Height - 1, _headerPanel.Width, _headerPanel.Height - 1);
+            };
+            _headerPanel.MouseDown += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left) { ReleaseCapture(); SendMessage(this.Handle, 0xA1, 0x2, 0); }
             };
 
             _lblStepTitle = new Label();
             _lblStepTitle.Font = new Font("Segoe UI Bold", 13.5f);
             _lblStepTitle.ForeColor = Color.FromArgb(249, 115, 22);
             _lblStepTitle.AutoSize = true;
-            _lblStepTitle.Location = new Point(72, 12);
+            _lblStepTitle.Location = new Point(74, 14);
 
             _lblStepSub = new Label();
             _lblStepSub.Font = new Font("Segoe UI", 9f);
-            _lblStepSub.ForeColor = Color.FromArgb(148, 163, 184);
+            _lblStepSub.ForeColor = Color.FromArgb(142, 153, 172);
             _lblStepSub.AutoSize = true;
-            _lblStepSub.Location = new Point(74, 42);
+            _lblStepSub.Location = new Point(76, 43);
+
+            Button btnCloseX = MakeBtn("✕", this.Width - 42, 14, 28, Color.FromArgb(27, 32, 43));
+            btnCloseX.Height = 28;
+            btnCloseX.Click += delegate { this.Close(); };
 
             _headerPanel.Controls.Add(_lblStepTitle);
             _headerPanel.Controls.Add(_lblStepSub);
+            _headerPanel.Controls.Add(btnCloseX);
             this.Controls.Add(_headerPanel);
         }
 
@@ -204,12 +240,17 @@ namespace MSServerMonitorSetup
         {
             Panel footer = new Panel();
             footer.Dock = DockStyle.Bottom;
-            footer.Height = 58;
-            footer.BackColor = Color.FromArgb(15, 23, 42);
+            footer.Height = 60;
+            footer.BackColor = Color.FromArgb(14, 17, 23);
+            footer.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(Color.FromArgb(38, 45, 58), 1f))
+                    e.Graphics.DrawLine(p, 0, 0, footer.Width, 0);
+            };
 
-            _btnBack = MakeBtn("< Back", 224, 12, 92, Color.FromArgb(51, 65, 85));
-            _btnNext = MakeBtn("Next >", 324, 12, 108, Color.FromArgb(14, 165, 233));
-            _btnCancel = MakeBtn("Cancel", 440, 12, 92, Color.FromArgb(51, 65, 85));
+            _btnBack = MakeBtn("< Back", 240, 14, 92, Color.FromArgb(38, 45, 58));
+            _btnNext = MakeBtn("Next >", 340, 14, 108, Color.FromArgb(249, 115, 22));
+            _btnCancel = MakeBtn("Cancel", 456, 14, 92, Color.FromArgb(38, 45, 58));
 
             _btnBack.Click += delegate { if (_step == 1) ShowStep(0); };
             _btnNext.Click += OnNextClick;
@@ -227,7 +268,7 @@ namespace MSServerMonitorSetup
             _page0 = MakePage();
             Label lblWelcome = new Label();
             lblWelcome.Text =
-                "Welcome to the MS Server Monitor Setup Wizard (v2.2.1).\n\n" +
+                "Welcome to the MS Server Monitor Setup Wizard (v2.3.0).\n\n" +
                 "This wizard will install MS Server Monitor on this server so it automatically monitors:\n" +
                 "  • Windows License, RDS Licensing, Local SSL Certs & win-acme renewals\n" +
                 "  • TSplus / TSPrint / RDP Listeners & Active Sessions\n" +
@@ -330,9 +371,21 @@ namespace MSServerMonitorSetup
         {
             Panel p = new Panel();
             p.Dock = DockStyle.Fill;
-            p.BackColor = Color.FromArgb(11, 17, 32);
+            p.BackColor = Color.FromArgb(10, 12, 16);
             p.Visible = false;
             return p;
+        }
+
+        private static GraphicsPath RoundedPath(Rectangle r, int radius)
+        {
+            GraphicsPath gp = new GraphicsPath();
+            int d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+            gp.AddArc(r.X, r.Y, d, d, 180, 90);
+            gp.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            gp.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            gp.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            gp.CloseFigure();
+            return gp;
         }
 
         private void ShowStep(int step)
@@ -485,6 +538,11 @@ namespace MSServerMonitorSetup
             b.ForeColor = Color.White;
             b.Font = new Font("Segoe UI Semibold", 9.2f);
             b.Cursor = Cursors.Hand;
+            b.HandleCreated += delegate
+            {
+                using (GraphicsPath gp = RoundedPath(new Rectangle(0, 0, b.Width, b.Height), 14))
+                    b.Region = new Region(gp);
+            };
             return b;
         }
     }
@@ -543,7 +601,7 @@ namespace MSServerMonitorSetup
             using (RegistryKey uninst = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MSServerMonitor"))
             {
                 uninst.SetValue("DisplayName", "MS Server Monitor");
-                uninst.SetValue("DisplayVersion", "2.2.1");
+                uninst.SetValue("DisplayVersion", "2.3.0");
                 uninst.SetValue("Publisher", "MS");
                 uninst.SetValue("DisplayIcon", icoPath);
                 uninst.SetValue("InstallLocation", installDir);
