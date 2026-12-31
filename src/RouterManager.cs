@@ -870,11 +870,17 @@ namespace MSServerMonitor
         {
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "POST";
-            req.Timeout = 3000;
+            req.Timeout = 6000;
+            req.ReadWriteTimeout = 6000;
+            req.ServicePoint.Expect100Continue = false;
             req.CookieContainer = cookies;
             req.ContentType = "application/x-www-form-urlencoded";
             byte[] data = Encoding.UTF8.GetBytes(formBody ?? "");
-            using (System.IO.Stream s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+            req.ContentLength = data.Length;
+            if (data.Length > 0)
+            {
+                using (System.IO.Stream s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+            }
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             using (System.IO.StreamReader sr = new System.IO.StreamReader(resp.GetResponseStream()))
                 return sr.ReadToEnd();
@@ -884,9 +890,12 @@ namespace MSServerMonitor
         {
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "POST";
-            req.Timeout = 3000;
+            req.Timeout = 6000;
+            req.ReadWriteTimeout = 6000;
+            req.ServicePoint.Expect100Continue = false;
             req.ContentType = "application/json";
             byte[] data = Encoding.UTF8.GetBytes(jsonBody ?? "");
+            req.ContentLength = data.Length;
             using (System.IO.Stream s = req.GetRequestStream()) s.Write(data, 0, data.Length);
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             using (System.IO.StreamReader sr = new System.IO.StreamReader(resp.GetResponseStream()))
@@ -897,7 +906,8 @@ namespace MSServerMonitor
         {
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "GET";
-            req.Timeout = 2500;
+            req.Timeout = 6000;
+            req.ReadWriteTimeout = 6000;
             req.CookieContainer = cookies;
             if (!string.IsNullOrEmpty(reqToken)) req.Headers["__RequestVerificationToken"] = reqToken;
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
