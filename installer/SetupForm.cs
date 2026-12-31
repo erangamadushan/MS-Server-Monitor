@@ -212,7 +212,7 @@ namespace MSServerMonitorSetup
             _page0 = MakePage();
             Label lblWelcome = new Label();
             lblWelcome.Text =
-                "Welcome to the MS Server Monitor Setup Wizard (v2.0.0).\n\n" +
+                "Welcome to the MS Server Monitor Setup Wizard (v2.1.0).\n\n" +
                 "This wizard will install MS Server Monitor on this server so it automatically monitors:\n" +
                 "  • Windows License, RDS Licensing, Local SSL Certs & win-acme renewals\n" +
                 "  • TSplus / TSPrint / RDP Listeners & Active Sessions\n" +
@@ -528,7 +528,7 @@ namespace MSServerMonitorSetup
             using (RegistryKey uninst = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MSServerMonitor"))
             {
                 uninst.SetValue("DisplayName", "MS Server Monitor");
-                uninst.SetValue("DisplayVersion", "2.0.0");
+                uninst.SetValue("DisplayVersion", "2.1.0");
                 uninst.SetValue("Publisher", "MS");
                 uninst.SetValue("DisplayIcon", icoPath);
                 uninst.SetValue("InstallLocation", installDir);

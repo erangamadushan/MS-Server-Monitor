@@ -37,8 +37,8 @@ namespace MSServerMonitor
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
-            this.BackColor = Color.FromArgb(15, 23, 42);
-            this.ForeColor = Color.FromArgb(226, 232, 240);
+            this.BackColor = Theme.Canvas;
+            this.ForeColor = Theme.TextPrimary;
             this.Font = new Font("Segoe UI", 9.5f);
 
             int y = 16;
@@ -157,9 +157,9 @@ namespace MSServerMonitor
             this.Controls.Add(_chkEnabled);
             y += 40;
 
-            Button btnSave = MakeButton("Save", 265, y, 95, Color.FromArgb(14, 165, 233));
+            Button btnSave = MakeButton("Save", 265, y, 95, Theme.Accent);
             btnSave.Click += OnSaveClick;
-            Button btnCancel = MakeButton("Cancel", 370, y, 95, Color.FromArgb(51, 65, 85));
+            Button btnCancel = MakeButton("Cancel", 370, y, 95, Theme.CardAlt);
             btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
 
             this.Controls.Add(btnSave);
@@ -232,8 +232,8 @@ namespace MSServerMonitor
 
         private void StyleInput(Control c)
         {
-            c.BackColor = Color.FromArgb(30, 41, 59);
-            c.ForeColor = Color.FromArgb(241, 245, 249);
+            c.BackColor = Theme.CardAlt;
+            c.ForeColor = Theme.TextPrimary;
         }
 
         private Button MakeButton(string text, int x, int y, int w, Color bg)
@@ -275,8 +275,8 @@ namespace MSServerMonitor
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
-            this.BackColor = Color.FromArgb(15, 23, 42);
-            this.ForeColor = Color.FromArgb(226, 232, 240);
+            this.BackColor = Theme.Canvas;
+            this.ForeColor = Theme.TextPrimary;
             this.Font = new Font("Segoe UI", 9.5f);
 
             int y = 18;
@@ -300,21 +300,21 @@ namespace MSServerMonitor
             _txtIgnored.Multiline = true;
             _txtIgnored.ScrollBars = ScrollBars.Vertical;
             _txtIgnored.SetBounds(18, y, 448, 86);
-            _txtIgnored.BackColor = Color.FromArgb(30, 41, 59);
-            _txtIgnored.ForeColor = Color.FromArgb(241, 245, 249);
+            _txtIgnored.BackColor = Theme.CardAlt;
+            _txtIgnored.ForeColor = Theme.TextPrimary;
             _txtIgnored.Text = cfg.IgnoredAutoServices != null ? string.Join(", ", cfg.IgnoredAutoServices.ToArray()) : "";
             this.Controls.Add(_txtIgnored);
             y += 100;
 
-            Button btnFolder = MakeBtn("Open Config Folder", 18, y, 150, Color.FromArgb(51, 65, 85));
+            Button btnFolder = MakeBtn("Open Config Folder", 18, y, 150, Theme.CardAlt);
             btnFolder.Click += delegate
             {
                 try { Process.Start("explorer.exe", Path.GetDirectoryName(_configPath)); } catch { }
             };
 
-            Button btnSave = MakeBtn("Save", 272, y, 92, Color.FromArgb(14, 165, 233));
+            Button btnSave = MakeBtn("Save", 272, y, 92, Theme.Accent);
             btnSave.Click += OnSave;
-            Button btnCancel = MakeBtn("Cancel", 374, y, 92, Color.FromArgb(51, 65, 85));
+            Button btnCancel = MakeBtn("Cancel", 374, y, 92, Theme.CardAlt);
             btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
 
             this.Controls.Add(btnFolder);

@@ -20,6 +20,8 @@ namespace MSServerMonitor
     public static class AutoDiscovery
     {
         private static PerformanceCounter _cpuCounter;
+        private static long _prevNetBytes = -1;
+        private static DateTime _prevNetTime = DateTime.MinValue;
 
         // P/Invoke for WTS Active RDP Sessions
         [DllImport("wtsapi32.dll", SetLastError = true)]
@@ -69,6 +71,47 @@ namespace MSServerMonitor
             [MarshalAs(UnmanagedType.LPStr)]
             public string pWinStationName;
             public WTS_CONNECTSTATE_CLASS State;
+        }
+
+        public static void SampleFastTelemetry(HostSummary host)
+        {
+            if (host == null) return;
+            try
+            {
+                if (_cpuCounter != null)
+                {
+                    float cpu = _cpuCounter.NextValue();
+                    host.CpuPercent = Math.Max(0, Math.Min(100, cpu));
+                    host.CpuUsage = string.Format("{0:F0}%", host.CpuPercent);
+                }
+            }
+            catch { }
+
+            try
+            {
+                long totalBytes = 0;
+                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                        ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    IPInterfaceStatistics stats = ni.GetIPStatistics();
+                    totalBytes += stats.BytesReceived + stats.BytesSent;
+                }
+                DateTime now = DateTime.UtcNow;
+                if (_prevNetBytes >= 0 && _prevNetTime != DateTime.MinValue)
+                {
+                    double sec = (now - _prevNetTime).TotalSeconds;
+                    if (sec > 0.2 && totalBytes >= _prevNetBytes)
+                    {
+                        double bps = (totalBytes - _prevNetBytes) * 8.0 / sec;
+                        host.NetMbps = Math.Round(bps / 1000000.0, 2);
+                    }
+                }
+                _prevNetBytes = totalBytes;
+                _prevNetTime = now;
+            }
+            catch { }
         }
 
         public static MonitorSnapshot CollectSnapshot(MonitorConfig cfg, string configPath)
@@ -192,6 +235,7 @@ namespace MSServerMonitor
                             double usedGb = Math.Max(0, totalGb - freeGb);
                             int pct = totalGb > 0 ? (int)Math.Round((usedGb / totalGb) * 100.0) : 0;
                             host.RamUsage = string.Format("{0:F1}/{1:F1} GB ({2}%)", usedGb, totalGb, pct);
+                            host.RamPercent = totalGb > 0 ? (usedGb / totalGb) * 100.0 : 0;
                         }
                         if (mo["LastBootUpTime"] != null)
                         {
@@ -215,10 +259,12 @@ namespace MSServerMonitor
                 }
                 float cpu = _cpuCounter.NextValue();
                 host.CpuUsage = string.Format("{0:F0}%", cpu);
+                host.CpuPercent = Math.Max(0, Math.Min(100, cpu));
             }
             catch
             {
                 host.CpuUsage = "-";
+                host.CpuPercent = 0;
             }
 
             try
@@ -928,11 +974,15 @@ namespace MSServerMonitor
             {
                 List<string> diskParts = new List<string>();
                 StatusLevel worst = StatusLevel.OK;
+                double sumTotal = 0;
+                double sumUsed = 0;
                 foreach (DriveInfo di in DriveInfo.GetDrives())
                 {
                     if (di.DriveType != DriveType.Fixed || !di.IsReady) continue;
                     double totalGb = di.TotalSize / 1024.0 / 1024.0 / 1024.0;
                     double freeGb = di.AvailableFreeSpace / 1024.0 / 1024.0 / 1024.0;
+                    sumTotal += totalGb;
+                    sumUsed += Math.Max(0, totalGb - freeGb);
                     double pct = totalGb > 0 ? (freeGb / totalGb) * 100.0 : 0;
 
                     if (pct <= cfg.DiskCritPercentFree) worst = StatusLevel.CRIT;
@@ -942,6 +992,7 @@ namespace MSServerMonitor
                     diskParts.Add(string.Format("{0}{1} {2:F1}/{3:F1} GB ({4:F0}% free)",
                         di.Name.TrimEnd('\\'), lbl, freeGb, totalGb, pct));
                 }
+                snap.Host.DiskPercent = sumTotal > 0 ? (sumUsed / sumTotal) * 100.0 : 0;
 
                 snap.Infra.Add(new InfraResult
                 {
@@ -1289,11 +1340,39 @@ namespace MSServerMonitor
             }
             catch { }
 
+            // Measure live network throughput (Mbps)
+            try
+            {
+                long totalBytes = 0;
+                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                        ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    IPInterfaceStatistics stats = ni.GetIPStatistics();
+                    totalBytes += stats.BytesReceived + stats.BytesSent;
+                }
+                DateTime now = DateTime.UtcNow;
+                if (_prevNetBytes >= 0 && _prevNetTime != DateTime.MinValue)
+                {
+                    double sec = (now - _prevNetTime).TotalSeconds;
+                    if (sec > 0.2 && totalBytes >= _prevNetBytes)
+                    {
+                        double bps = (totalBytes - _prevNetBytes) * 8.0 / sec;
+                        host.NetMbps = Math.Round(bps / 1000000.0, 2);
+                    }
+                }
+                _prevNetBytes = totalBytes;
+                _prevNetTime = now;
+            }
+            catch { }
+
             // Check Internet TCP/53 reachability
             long pingMs;
             string pingErr;
             bool netUp = ProbeRunner.TcpCheck("1.1.1.1", 53, 2000, out pingMs, out pingErr) ||
                          ProbeRunner.TcpCheck("8.8.8.8", 53, 2000, out pingMs, out pingErr);
+            host.InternetLatencyMs = netUp ? pingMs : 0;
             if (!netUp && nicStatus < StatusLevel.WARN) nicStatus = StatusLevel.WARN;
 
             // Optional Dual-WAN Failover state file

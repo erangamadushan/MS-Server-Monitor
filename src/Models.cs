@@ -131,9 +131,32 @@ namespace MSServerMonitor
         public string OsName { get; set; }
         public string Uptime { get; set; }
         public string CpuUsage { get; set; }
+        public double CpuPercent { get; set; }
         public string RamUsage { get; set; }
+        public double RamPercent { get; set; }
+        public double DiskPercent { get; set; }
+        public double NetMbps { get; set; }
+        public double InternetLatencyMs { get; set; }
         public string LocalIps { get; set; }
         public string ActiveWan { get; set; }
+    }
+
+    public class TelemetrySample
+    {
+        public DateTime Time { get; set; }
+        public double CpuPercent { get; set; }
+        public double RamPercent { get; set; }
+        public double DiskPercent { get; set; }
+        public double LatencyMs { get; set; }
+        public double NetMbps { get; set; }
+    }
+
+    public class ActivityLogEntry
+    {
+        public DateTime Time { get; set; }
+        public StatusLevel Level { get; set; }
+        public string Source { get; set; }
+        public string Message { get; set; }
     }
 
     public class MonitorSnapshot

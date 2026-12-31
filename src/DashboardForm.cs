@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Text;
 using System.Threading;
@@ -17,31 +18,73 @@ namespace MSServerMonitor
         private MonitorSnapshot _lastSnap;
         private bool _isRefreshing;
         private bool _forceExit;
-        private bool _alertsOnly;
         private int _countdown;
+        private int _fastTick;
+        private string _activePage = "Dashboard";
+        private string _summaryFilter = "All"; // All, Tracked, Infra, Alerts
+        private string _searchQuery = "";
+
+        private double _prevCpu = -1;
+        private double _prevRam = -1;
+        private List<TelemetrySample> _history = new List<TelemetrySample>();
+        private List<ActivityLogEntry> _logs = new List<ActivityLogEntry>();
         private Dictionary<string, StatusLevel> _prevAlerts = new Dictionary<string, StatusLevel>();
 
-        // UI Controls
-        private Label _lblTitle;
-        private Label _lblHostInfo;
-        private Label _lblOkPill;
-        private Label _lblWarnPill;
-        private Label _lblCritPill;
-        private Label _lblInfoPill;
-        private Label _lblRefreshState;
+        // Sidebar navs
+        private List<NavButton> _navButtons = new List<NavButton>();
+        private NavButton _navDashboard;
+        private NavButton _navServices;
+        private NavButton _navInfra;
+        private NavButton _navAlerts;
+        private NavButton _navLogs;
+        private NavButton _navPerf;
+        private Label _lblSideHost;
+        private Label _lblSideSub;
 
-        private Button _btnFilterAll;
-        private Button _btnFilterAlerts;
-        private Button _btnAdd;
-        private Button _btnEdit;
-        private Button _btnDelete;
-        private Button _btnRenew;
-        private Button _btnRefresh;
-        private Button _btnExport;
-        private Button _btnSettings;
+        // Top bar
+        private TextBox _txtSearch;
+        private Label _lblCountdown;
+        private Button _btnAddTop;
+        private Button _btnViewAlertsTop;
 
-        private DataGridView _gridTracked;
-        private DataGridView _gridInfra;
+        // Hero
+        private Label _lblHeroWelcome;
+        private Label _lblHeroUser;
+        private Label _lblHeroSub;
+
+        // KPI Cards
+        private KpiCard _kpiChecks;
+        private KpiCard _kpiCpu;
+        private KpiCard _kpiRam;
+        private KpiCard _kpiNet;
+
+        // Middle Panels
+        private TelemetryChartControl _chartMain;
+        private SegmentedMeterControl _meterCpu;
+        private SegmentedMeterControl _meterRam;
+        private SegmentedMeterControl _meterDisk;
+        private SegmentedMeterControl _meterNet;
+        private Label _lblAnomalyHeader;
+        private Label _lblAnomalyBody;
+
+        // Grids & Page Containers
+        private Panel _contentHost;
+        private Panel _pageDashboard;
+        private Panel _pageSingleGrid;
+        private Label _lblPageTitle;
+        private FlowLayoutPanel _pageToolbar;
+        private Button _btnGridAdd;
+        private Button _btnGridEdit;
+        private Button _btnGridDelete;
+        private Button _btnGridRenew;
+
+        private DataGridView _gridSummary;
+        private DataGridView _gridDetail;
+        private Button _btnSumAll;
+        private Button _btnSumTracked;
+        private Button _btnSumInfra;
+        private Button _btnSumAlerts;
+
         private NotifyIcon _trayIcon;
         private System.Windows.Forms.Timer _timer;
 
@@ -65,207 +108,1165 @@ namespace MSServerMonitor
             _timer.Tick += OnTimerTick;
             _timer.Start();
 
+            AddLog(StatusLevel.INFO, "System", "MS Server Monitor started on " + Environment.MachineName);
             TriggerRefreshAsync();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try { NativeMethods.ChangeWindowMessageFilterEx(this.Handle, WM_SHOWME, 1, IntPtr.Zero); } catch { }
         }
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == WM_SHOWME)
-            {
-                RestoreFromTray();
-            }
+            if (m.Msg == WM_SHOWME) RestoreFromTray();
             base.WndProc(ref m);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.K))
+            {
+                _txtSearch.Focus();
+                _txtSearch.SelectAll();
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
         }
 
         private void InitializeUi()
         {
             this.Text = string.Format("MS Server Monitor - {0}", Environment.MachineName);
-            this.Size = new Size(1220, 780);
-            this.MinimumSize = new Size(960, 600);
+            this.Size = new Size(1340, 860);
+            this.MinimumSize = new Size(1060, 680);
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.BackColor = Color.FromArgb(11, 17, 32);
-            this.ForeColor = Color.FromArgb(226, 232, 240);
+            this.BackColor = Theme.Canvas;
+            this.ForeColor = Theme.TextPrimary;
             this.Font = new Font("Segoe UI", 9.5f);
             this.Icon = IconHelper.CreateStatusIcon(StatusLevel.OK);
 
-            // Top Header Panel
-            Panel header = new Panel();
-            header.Dock = DockStyle.Top;
-            header.Height = 76;
-            header.BackColor = Color.FromArgb(15, 23, 42);
-            header.Padding = new Padding(16, 10, 16, 8);
+            // 1. Left Sidebar
+            Panel sidebar = BuildSidebar();
 
-            _lblTitle = new Label();
-            _lblTitle.Text = "MS SERVER MONITOR";
-            _lblTitle.Font = new Font("Segoe UI Bold", 14f);
-            _lblTitle.ForeColor = Color.FromArgb(56, 189, 248);
-            _lblTitle.AutoSize = true;
-            _lblTitle.Location = new Point(16, 10);
+            // 2. Main Right Area
+            Panel rightMain = new Panel();
+            rightMain.Dock = DockStyle.Fill;
+            rightMain.BackColor = Theme.Canvas;
 
-            _lblHostInfo = new Label();
-            _lblHostInfo.Text = string.Format("{0} | Initializing probes...", Environment.MachineName);
-            _lblHostInfo.Font = new Font("Segoe UI", 9.2f);
-            _lblHostInfo.ForeColor = Color.FromArgb(148, 163, 184);
-            _lblHostInfo.AutoSize = true;
-            _lblHostInfo.Location = new Point(18, 42);
+            Panel topBar = BuildTopBar();
 
-            _lblCritPill = MakePill("CRIT: 0", Color.FromArgb(127, 29, 29), Color.FromArgb(254, 202, 202));
-            _lblWarnPill = MakePill("WARN: 0", Color.FromArgb(120, 53, 15), Color.FromArgb(253, 230, 138));
-            _lblOkPill = MakePill("OK: 0", Color.FromArgb(6, 78, 59), Color.FromArgb(167, 243, 208));
-            _lblInfoPill = MakePill("INFO: 0", Color.FromArgb(30, 41, 59), Color.FromArgb(203, 213, 225));
+            _contentHost = new Panel();
+            _contentHost.Dock = DockStyle.Fill;
+            _contentHost.BackColor = Theme.Canvas;
+            _contentHost.Padding = new Padding(22, 12, 22, 16);
 
-            FlowLayoutPanel pillFlow = new FlowLayoutPanel();
-            pillFlow.Dock = DockStyle.Right;
-            pillFlow.Width = 430;
-            pillFlow.FlowDirection = FlowDirection.RightToLeft;
-            pillFlow.Padding = new Padding(0, 6, 8, 0);
-            pillFlow.BackColor = Color.Transparent;
-            pillFlow.Controls.Add(_lblInfoPill);
-            pillFlow.Controls.Add(_lblOkPill);
-            pillFlow.Controls.Add(_lblWarnPill);
-            pillFlow.Controls.Add(_lblCritPill);
+            _pageDashboard = BuildDashboardPage();
+            _pageSingleGrid = BuildDetailPage();
+            _contentHost.Controls.Add(_pageSingleGrid);
+            _contentHost.Controls.Add(_pageDashboard);
 
-            header.Controls.Add(_lblTitle);
-            header.Controls.Add(_lblHostInfo);
-            header.Controls.Add(pillFlow);
+            rightMain.Controls.Add(_contentHost);
+            rightMain.Controls.Add(topBar);
 
-            // Action Toolbar
-            Panel toolbar = new Panel();
-            toolbar.Dock = DockStyle.Top;
-            toolbar.Height = 48;
-            toolbar.BackColor = Color.FromArgb(17, 24, 39);
-            toolbar.Padding = new Padding(12, 8, 12, 8);
-
-            FlowLayoutPanel leftBtns = new FlowLayoutPanel();
-            leftBtns.Dock = DockStyle.Left;
-            leftBtns.Width = 840;
-            leftBtns.FlowDirection = FlowDirection.LeftToRight;
-            leftBtns.WrapContents = false;
-
-            _btnAdd = MakeActionBtn("+ Add Check", Color.FromArgb(14, 165, 233));
-            _btnEdit = MakeActionBtn("Edit", Color.FromArgb(51, 65, 85));
-            _btnDelete = MakeActionBtn("Delete", Color.FromArgb(153, 27, 27));
-            _btnRenew = MakeActionBtn("Mark Renewed (+Cycle)", Color.FromArgb(5, 150, 105));
-            _btnRefresh = MakeActionBtn("Refresh Now", Color.FromArgb(37, 99, 235));
-            _btnExport = MakeActionBtn("Export Report", Color.FromArgb(51, 65, 85));
-            _btnSettings = MakeActionBtn("Settings", Color.FromArgb(51, 65, 85));
-
-            _btnAdd.Click += OnAddClick;
-            _btnEdit.Click += OnEditClick;
-            _btnDelete.Click += OnDeleteClick;
-            _btnRenew.Click += OnRenewClick;
-            _btnRefresh.Click += delegate { TriggerRefreshAsync(); };
-            _btnExport.Click += OnExportClick;
-            _btnSettings.Click += OnSettingsClick;
-
-            leftBtns.Controls.AddRange(new Control[] {
-                _btnAdd, _btnEdit, _btnDelete, _btnRenew, _btnRefresh, _btnExport, _btnSettings
-            });
-
-            FlowLayoutPanel rightBtns = new FlowLayoutPanel();
-            rightBtns.Dock = DockStyle.Right;
-            rightBtns.Width = 340;
-            rightBtns.FlowDirection = FlowDirection.RightToLeft;
-            rightBtns.WrapContents = false;
-
-            _lblRefreshState = new Label();
-            _lblRefreshState.Text = "Next: 60s";
-            _lblRefreshState.ForeColor = Color.FromArgb(148, 163, 184);
-            _lblRefreshState.AutoSize = true;
-            _lblRefreshState.Margin = new Padding(10, 7, 4, 0);
-
-            _btnFilterAlerts = MakeActionBtn("Alerts Only", Color.FromArgb(30, 41, 59));
-            _btnFilterAll = MakeActionBtn("All Items", Color.FromArgb(14, 165, 233));
-
-            _btnFilterAll.Click += delegate { SetFilterMode(false); };
-            _btnFilterAlerts.Click += delegate { SetFilterMode(true); };
-
-            rightBtns.Controls.Add(_lblRefreshState);
-            rightBtns.Controls.Add(_btnFilterAlerts);
-            rightBtns.Controls.Add(_btnFilterAll);
-
-            toolbar.Controls.Add(leftBtns);
-            toolbar.Controls.Add(rightBtns);
-
-            // Split Container with 2 Grids
-            SplitContainer split = new SplitContainer();
-            split.Dock = DockStyle.Fill;
-            split.Orientation = Orientation.Horizontal;
-            split.SplitterDistance = 350;
-            split.SplitterWidth = 6;
-            split.BackColor = Color.FromArgb(30, 41, 59);
-
-            // Top Section: Tracked Services
-            Panel topWrap = new Panel();
-            topWrap.Dock = DockStyle.Fill;
-            topWrap.BackColor = Color.FromArgb(11, 17, 32);
-            topWrap.Padding = new Padding(12, 8, 12, 4);
-
-            Label lblTop = new Label();
-            lblTop.Text = "TRACKED SERVICES, TUNNELS, SSL & EXPIRATIONS";
-            lblTop.Dock = DockStyle.Top;
-            lblTop.Height = 24;
-            lblTop.Font = new Font("Segoe UI Semibold", 9f);
-            lblTop.ForeColor = Color.FromArgb(148, 163, 184);
-
-            _gridTracked = CreateStyledGrid();
-            _gridTracked.Columns.Add("Status", "Status");
-            _gridTracked.Columns.Add("Category", "Category");
-            _gridTracked.Columns.Add("Name", "Name");
-            _gridTracked.Columns.Add("Target", "Target / Probe");
-            _gridTracked.Columns.Add("Result", "Probe Result");
-            _gridTracked.Columns.Add("Expiry", "Expires / Last");
-            _gridTracked.Columns.Add("DaysLeft", "Remaining");
-            _gridTracked.Columns.Add("Notes", "Notes");
-            _gridTracked.Columns["Status"].Width = 72;
-            _gridTracked.Columns["Category"].Width = 110;
-            _gridTracked.Columns["Name"].Width = 210;
-            _gridTracked.Columns["Target"].Width = 175;
-            _gridTracked.Columns["Result"].Width = 185;
-            _gridTracked.Columns["Expiry"].Width = 120;
-            _gridTracked.Columns["DaysLeft"].Width = 95;
-            _gridTracked.Columns["Notes"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-
-            _gridTracked.CellDoubleClick += delegate { OnEditClick(this, EventArgs.Empty); };
-            _gridTracked.SelectionChanged += delegate { UpdateToolbarButtons(); };
-
-            topWrap.Controls.Add(_gridTracked);
-            topWrap.Controls.Add(lblTop);
-
-            // Bottom Section: Auto-Discovered Infra
-            Panel botWrap = new Panel();
-            botWrap.Dock = DockStyle.Fill;
-            botWrap.BackColor = Color.FromArgb(11, 17, 32);
-            botWrap.Padding = new Padding(12, 4, 12, 12);
-
-            Label lblBot = new Label();
-            lblBot.Text = "LIVE SERVER & INFRASTRUCTURE HEALTH (AUTO-DISCOVERED)";
-            lblBot.Dock = DockStyle.Top;
-            lblBot.Height = 24;
-            lblBot.Font = new Font("Segoe UI Semibold", 9f);
-            lblBot.ForeColor = Color.FromArgb(148, 163, 184);
-
-            _gridInfra = CreateStyledGrid();
-            _gridInfra.Columns.Add("Status", "Status");
-            _gridInfra.Columns.Add("Component", "Component");
-            _gridInfra.Columns.Add("Summary", "Summary");
-            _gridInfra.Columns.Add("Details", "Details");
-            _gridInfra.Columns["Status"].Width = 72;
-            _gridInfra.Columns["Component"].Width = 220;
-            _gridInfra.Columns["Summary"].Width = 260;
-            _gridInfra.Columns["Details"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-
-            botWrap.Controls.Add(_gridInfra);
-            botWrap.Controls.Add(lblBot);
-
-            split.Panel1.Controls.Add(topWrap);
-            split.Panel2.Controls.Add(botWrap);
-
-            this.Controls.Add(split);
-            this.Controls.Add(toolbar);
-            this.Controls.Add(header);
-
+            this.Controls.Add(rightMain);
+            this.Controls.Add(sidebar);
+            this.Load += delegate { _lblHeroUser.Location = new Point(_lblHeroWelcome.Right - 4, 2); };
             this.FormClosing += OnFormClosing;
+
+            SwitchPage("Dashboard");
+        }
+
+        private Panel BuildSidebar()
+        {
+            Panel sb = new Panel();
+            sb.Dock = DockStyle.Left;
+            sb.Width = 224;
+            sb.BackColor = Theme.Sidebar;
+            sb.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawLine(p, sb.Width - 1, 0, sb.Width - 1, sb.Height);
+            };
+
+            // Brand header
+            Panel brand = new Panel();
+            brand.Dock = DockStyle.Top;
+            brand.Height = 60;
+            brand.BackColor = Theme.Sidebar;
+            brand.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                Rectangle box = new Rectangle(16, 14, 30, 30);
+                using (GraphicsPath gp = Theme.RoundedPath(box, 7))
+                using (SolidBrush br = new SolidBrush(Theme.Accent))
+                    e.Graphics.FillPath(br, gp);
+                using (Font bf = new Font("Segoe UI Bold", 10f))
+                using (SolidBrush wb = new SolidBrush(Color.White))
+                {
+                    StringFormat sf = new StringFormat();
+                    sf.Alignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Center;
+                    e.Graphics.DrawString("MS", bf, wb, box, sf);
+                }
+                using (Font tf = new Font("Segoe UI Semibold", 11.5f))
+                using (SolidBrush tb = new SolidBrush(Theme.TextPrimary))
+                    e.Graphics.DrawString("MS Monitor", tf, tb, 56, 18);
+            };
+
+            // Bottom Host Card
+            Panel hostCard = new Panel();
+            hostCard.Dock = DockStyle.Bottom;
+            hostCard.Height = 68;
+            hostCard.BackColor = Theme.Sidebar;
+            hostCard.Paint += delegate(object s, PaintEventArgs e)
+            {
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (Pen p = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawLine(p, 12, 0, hostCard.Width - 12, 0);
+                Rectangle av = new Rectangle(16, 16, 34, 34);
+                using (GraphicsPath gp = Theme.RoundedPath(av, 8))
+                using (SolidBrush br = new SolidBrush(Theme.Accent))
+                    e.Graphics.FillPath(br, gp);
+                using (Font af = new Font("Segoe UI Bold", 9.5f))
+                using (SolidBrush wb = new SolidBrush(Color.White))
+                {
+                    StringFormat sf = new StringFormat();
+                    sf.Alignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Center;
+                    string init = Environment.MachineName.Length >= 2
+                        ? Environment.MachineName.Substring(0, 2).ToUpperInvariant()
+                        : "MS";
+                    e.Graphics.DrawString(init, af, wb, av, sf);
+                }
+            };
+
+            _lblSideHost = new Label();
+            _lblSideHost.Text = Environment.MachineName;
+            _lblSideHost.Font = new Font("Segoe UI Semibold", 9.2f);
+            _lblSideHost.ForeColor = Theme.TextPrimary;
+            _lblSideHost.SetBounds(58, 16, 154, 18);
+
+            _lblSideSub = new Label();
+            _lblSideSub.Text = "Probing...";
+            _lblSideSub.Font = new Font("Segoe UI", 8f);
+            _lblSideSub.ForeColor = Theme.TextMuted;
+            _lblSideSub.SetBounds(58, 35, 154, 18);
+            hostCard.Controls.Add(_lblSideHost);
+            hostCard.Controls.Add(_lblSideSub);
+
+            // Bottom system section
+            Panel sysWrap = new Panel();
+            sysWrap.Dock = DockStyle.Bottom;
+            sysWrap.Height = 108;
+            sysWrap.BackColor = Theme.Sidebar;
+
+            Label lblSys = MakeSideHeader("SYSTEM", 8);
+            NavButton navExport = MakeNav("Export Report", "⭳", 30);
+            navExport.Click += OnExportClick;
+            NavButton navSettings = MakeNav("Settings", "⚙", 68);
+            navSettings.Click += OnSettingsClick;
+            sysWrap.Controls.Add(lblSys);
+            sysWrap.Controls.Add(navExport);
+            sysWrap.Controls.Add(navSettings);
+
+            // Main nav section
+            Panel navWrap = new Panel();
+            navWrap.Dock = DockStyle.Fill;
+            navWrap.BackColor = Theme.Sidebar;
+
+            Label lblMain = MakeSideHeader("MAIN NAVIGATION", 10);
+            _navDashboard = MakeNav("Dashboard", "⌂", 32);
+            _navServices = MakeNav("Services & Checks", "◫", 70);
+            _navInfra = MakeNav("Infrastructure", "▤", 108);
+            _navAlerts = MakeNav("Alerts & Incidents", "⚠", 146);
+            _navLogs = MakeNav("Logs & Activity", "≡", 184);
+            _navPerf = MakeNav("Performance", "📈", 222);
+
+            _navDashboard.Click += delegate { SwitchPage("Dashboard"); };
+            _navServices.Click += delegate { SwitchPage("Services"); };
+            _navInfra.Click += delegate { SwitchPage("Infra"); };
+            _navAlerts.Click += delegate { SwitchPage("Alerts"); };
+            _navLogs.Click += delegate { SwitchPage("Logs"); };
+            _navPerf.Click += delegate { SwitchPage("Perf"); };
+
+            _navButtons.AddRange(new NavButton[] { _navDashboard, _navServices, _navInfra, _navAlerts, _navLogs, _navPerf });
+
+            navWrap.Controls.Add(lblMain);
+            navWrap.Controls.Add(_navDashboard);
+            navWrap.Controls.Add(_navServices);
+            navWrap.Controls.Add(_navInfra);
+            navWrap.Controls.Add(_navAlerts);
+            navWrap.Controls.Add(_navLogs);
+            navWrap.Controls.Add(_navPerf);
+
+            sb.Controls.Add(navWrap);
+            sb.Controls.Add(sysWrap);
+            sb.Controls.Add(hostCard);
+            sb.Controls.Add(brand);
+            return sb;
+        }
+
+        private Label MakeSideHeader(string text, int y)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.Font = new Font("Segoe UI Semibold", 7.6f);
+            l.ForeColor = Theme.TextDim;
+            l.SetBounds(18, y, 180, 16);
+            return l;
+        }
+
+        private NavButton MakeNav(string text, string glyph, int y)
+        {
+            NavButton b = new NavButton();
+            b.Text = text;
+            b.Glyph = glyph;
+            b.SetBounds(0, y, 222, 36);
+            return b;
+        }
+
+        private Panel BuildTopBar()
+        {
+            Panel tb = new Panel();
+            tb.Dock = DockStyle.Top;
+            tb.Height = 56;
+            tb.BackColor = Theme.Canvas;
+            tb.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen p = new Pen(Theme.Border, 1f))
+                    e.Graphics.DrawLine(p, 0, tb.Height - 1, tb.Width, tb.Height - 1);
+            };
+
+            // Search box card
+            RoundedCard searchCard = new RoundedCard();
+            searchCard.CornerRadius = 8;
+            searchCard.FillColor = Theme.Card;
+            searchCard.BorderColor = Theme.Border;
+            searchCard.SetBounds(22, 11, 330, 34);
+
+            Label lblMag = new Label();
+            lblMag.Text = "⌕";
+            lblMag.ForeColor = Theme.TextDim;
+            lblMag.Font = new Font("Segoe UI", 11f);
+            lblMag.SetBounds(10, 6, 20, 22);
+
+            _txtSearch = new TextBox();
+            _txtSearch.BorderStyle = BorderStyle.None;
+            _txtSearch.BackColor = Theme.Card;
+            _txtSearch.ForeColor = Theme.TextPrimary;
+            _txtSearch.Font = new Font("Segoe UI", 9.2f);
+            _txtSearch.SetBounds(32, 9, 240, 18);
+            _txtSearch.HandleCreated += delegate
+            {
+                try { NativeMethods.SendMessage(_txtSearch.Handle, 0x1501, (IntPtr)1, "Search checks, services..."); } catch { }
+            };
+            _txtSearch.TextChanged += delegate
+            {
+                _searchQuery = _txtSearch.Text.Trim();
+                RenderCurrentView();
+            };
+
+            Label lblShortcut = new Label();
+            lblShortcut.Text = "Ctrl+K";
+            lblShortcut.ForeColor = Theme.TextDim;
+            lblShortcut.BackColor = Theme.CardAlt;
+            lblShortcut.Font = new Font("Segoe UI", 7.8f);
+            lblShortcut.TextAlign = ContentAlignment.MiddleCenter;
+            lblShortcut.SetBounds(276, 7, 44, 20);
+
+            searchCard.Controls.Add(lblMag);
+            searchCard.Controls.Add(_txtSearch);
+            searchCard.Controls.Add(lblShortcut);
+            tb.Controls.Add(searchCard);
+
+            // Right controls
+            FlowLayoutPanel rightFlow = new FlowLayoutPanel();
+            rightFlow.Dock = DockStyle.Right;
+            rightFlow.Width = 500;
+            rightFlow.FlowDirection = FlowDirection.RightToLeft;
+            rightFlow.Padding = new Padding(0, 11, 22, 0);
+            rightFlow.WrapContents = false;
+
+            Button btnSettings = MakeTopBtn("⚙", Theme.Card, Theme.Border, Theme.TextMuted, 34);
+            btnSettings.Click += OnSettingsClick;
+
+            Button btnRefresh = MakeTopBtn("↻", Theme.Card, Theme.Border, Theme.TextMuted, 34);
+            btnRefresh.Click += delegate { TriggerRefreshAsync(); };
+
+            _btnViewAlertsTop = MakeTopBtn("⚠ View Alerts", Theme.Card, Theme.Border, Theme.TextPrimary, 110);
+            _btnViewAlertsTop.Click += delegate { SwitchPage("Alerts"); };
+
+            _btnAddTop = MakeTopBtn("+ Add Check", Theme.AccentSoft, Color.FromArgb(124, 45, 18), Theme.Accent, 110);
+            _btnAddTop.Click += OnAddClick;
+
+            _lblCountdown = new Label();
+            _lblCountdown.Text = "Next: 60s";
+            _lblCountdown.ForeColor = Theme.TextDim;
+            _lblCountdown.Font = new Font("Segoe UI", 8.5f);
+            _lblCountdown.AutoSize = true;
+            _lblCountdown.Margin = new Padding(8, 9, 10, 0);
+
+            rightFlow.Controls.Add(btnSettings);
+            rightFlow.Controls.Add(btnRefresh);
+            rightFlow.Controls.Add(_btnViewAlertsTop);
+            rightFlow.Controls.Add(_btnAddTop);
+            rightFlow.Controls.Add(_lblCountdown);
+            tb.Controls.Add(rightFlow);
+
+            return tb;
+        }
+
+        private Panel BuildDashboardPage()
+        {
+            Panel p = new Panel();
+            p.Dock = DockStyle.Fill;
+            p.BackColor = Theme.Canvas;
+
+            // Hero greeting
+            Panel hero = new Panel();
+            hero.Dock = DockStyle.Top;
+            hero.Height = 58;
+            hero.BackColor = Theme.Canvas;
+
+            _lblHeroWelcome = new Label();
+            _lblHeroWelcome.Text = "Welcome back, ";
+            _lblHeroWelcome.Font = new Font("Segoe UI Semibold", 16f);
+            _lblHeroWelcome.ForeColor = Theme.TextPrimary;
+            _lblHeroWelcome.AutoSize = true;
+            _lblHeroWelcome.Location = new Point(0, 2);
+
+            _lblHeroUser = new Label();
+            _lblHeroUser.Text = Environment.UserName;
+            _lblHeroUser.Font = new Font("Segoe UI Semibold", 16f);
+            _lblHeroUser.ForeColor = Theme.Accent;
+            _lblHeroUser.AutoSize = true;
+            _lblHeroUser.Location = new Point(158, 2);
+
+            _lblHeroSub = new Label();
+            _lblHeroSub.Text = "Initializing live server health probes...";
+            _lblHeroSub.Font = new Font("Segoe UI", 9f);
+            _lblHeroSub.ForeColor = Theme.TextMuted;
+            _lblHeroSub.AutoSize = true;
+            _lblHeroSub.Location = new Point(2, 34);
+
+            hero.Controls.Add(_lblHeroWelcome);
+            hero.Controls.Add(_lblHeroUser);
+            hero.Controls.Add(_lblHeroSub);
+
+            // 4 KPI Cards Row
+            TableLayoutPanel kpiRow = new TableLayoutPanel();
+            kpiRow.Dock = DockStyle.Top;
+            kpiRow.Height = 138;
+            kpiRow.ColumnCount = 4;
+            kpiRow.RowCount = 1;
+            kpiRow.Padding = new Padding(0, 4, 0, 8);
+            for (int i = 0; i < 4; i++)
+                kpiRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
+
+            _kpiChecks = new KpiCard { Dock = DockStyle.Fill, TitleText = "Active Checks", ValueText = "0", UnitText = "Checks", Glyph = "▤", FooterLeft = "Probing...", BadgeText = "INIT" };
+            _kpiCpu = new KpiCard { Dock = DockStyle.Fill, TitleText = "CPU Load", ValueText = "0%", UnitText = "", Glyph = "⚙", FooterLeft = "Local processor", BadgeText = "0%" };
+            _kpiRam = new KpiCard { Dock = DockStyle.Fill, TitleText = "Memory Usage", ValueText = "0%", UnitText = "", Glyph = "◫", FooterLeft = "RAM", BadgeText = "0%" };
+            _kpiNet = new KpiCard { Dock = DockStyle.Fill, TitleText = "Network & Ping", ValueText = "-", UnitText = "ms", Glyph = "⇅", FooterLeft = "Internet probe", BadgeText = "...", Margin = new Padding(0) };
+
+            kpiRow.Controls.Add(_kpiChecks, 0, 0);
+            kpiRow.Controls.Add(_kpiCpu, 1, 0);
+            kpiRow.Controls.Add(_kpiRam, 2, 0);
+            kpiRow.Controls.Add(_kpiNet, 3, 0);
+
+            // Middle Row: Chart (65%) + Resource Usage Card (35%)
+            TableLayoutPanel midRow = new TableLayoutPanel();
+            midRow.Dock = DockStyle.Top;
+            midRow.Height = 312;
+            midRow.ColumnCount = 2;
+            midRow.RowCount = 1;
+            midRow.Padding = new Padding(0, 4, 0, 10);
+            midRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 65f));
+            midRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 35f));
+
+            // Chart Card
+            RoundedCard chartCard = new RoundedCard();
+            chartCard.Dock = DockStyle.Fill;
+            chartCard.Margin = new Padding(0, 0, 12, 0);
+            chartCard.Padding = new Padding(14, 12, 14, 10);
+
+            Label lblChartTitle = new Label();
+            lblChartTitle.UseMnemonic = false;
+            lblChartTitle.Text = "◷  Live Response Time & Resource Telemetry";
+            lblChartTitle.Font = new Font("Segoe UI Semibold", 10f);
+            lblChartTitle.ForeColor = Theme.TextPrimary;
+            lblChartTitle.Dock = DockStyle.Top;
+            lblChartTitle.Height = 26;
+
+            _chartMain = new TelemetryChartControl();
+            _chartMain.Dock = DockStyle.Fill;
+
+            chartCard.Controls.Add(_chartMain);
+            chartCard.Controls.Add(lblChartTitle);
+
+            // Resource Usage Card
+            RoundedCard resCard = new RoundedCard();
+            resCard.Dock = DockStyle.Fill;
+            resCard.Margin = new Padding(0);
+            resCard.Padding = new Padding(16, 12, 16, 12);
+
+            Label lblResTitle = new Label();
+            lblResTitle.Text = "▤  Resource Usage (live)";
+            lblResTitle.Font = new Font("Segoe UI Semibold", 10f);
+            lblResTitle.ForeColor = Theme.TextPrimary;
+            lblResTitle.Dock = DockStyle.Top;
+            lblResTitle.Height = 26;
+
+            Panel resBody = new Panel();
+            resBody.Dock = DockStyle.Fill;
+            resBody.BackColor = Theme.Card;
+
+            _meterCpu = new SegmentedMeterControl { LabelText = "CPU Load", Dock = DockStyle.Top };
+            _meterRam = new SegmentedMeterControl { LabelText = "Memory", Dock = DockStyle.Top };
+            _meterDisk = new SegmentedMeterControl { LabelText = "Disk Used", Dock = DockStyle.Top };
+            _meterNet = new SegmentedMeterControl { LabelText = "Network Traffic", Dock = DockStyle.Top };
+
+            RoundedCard anomalyBox = new RoundedCard();
+            anomalyBox.CornerRadius = 8;
+            anomalyBox.FillColor = Theme.CardAlt;
+            anomalyBox.BorderColor = Theme.Border;
+            anomalyBox.Dock = DockStyle.Bottom;
+            anomalyBox.Height = 58;
+            anomalyBox.Padding = new Padding(10, 6, 10, 6);
+
+            _lblAnomalyHeader = new Label();
+            _lblAnomalyHeader.Text = "✓  All systems healthy";
+            _lblAnomalyHeader.Font = new Font("Segoe UI Semibold", 8.5f);
+            _lblAnomalyHeader.ForeColor = Theme.Green;
+            _lblAnomalyHeader.Dock = DockStyle.Top;
+            _lblAnomalyHeader.Height = 18;
+
+            _lblAnomalyBody = new Label();
+            _lblAnomalyBody.Text = "No active warnings or critical anomalies.";
+            _lblAnomalyBody.Font = new Font("Segoe UI", 8f);
+            _lblAnomalyBody.ForeColor = Theme.TextMuted;
+            _lblAnomalyBody.Dock = DockStyle.Fill;
+
+            anomalyBox.Controls.Add(_lblAnomalyBody);
+            anomalyBox.Controls.Add(_lblAnomalyHeader);
+
+            resBody.Controls.Add(anomalyBox);
+            resBody.Controls.Add(_meterNet);
+            resBody.Controls.Add(_meterDisk);
+            resBody.Controls.Add(_meterRam);
+            resBody.Controls.Add(_meterCpu);
+
+            resCard.Controls.Add(resBody);
+            resCard.Controls.Add(lblResTitle);
+
+            midRow.Controls.Add(chartCard, 0, 0);
+            midRow.Controls.Add(resCard, 1, 0);
+
+            // Bottom Card: Summary Table
+            RoundedCard sumCard = new RoundedCard();
+            sumCard.Dock = DockStyle.Fill;
+            sumCard.Padding = new Padding(14, 10, 14, 10);
+
+            Panel sumHdr = new Panel();
+            sumHdr.Dock = DockStyle.Top;
+            sumHdr.Height = 36;
+            sumHdr.BackColor = Theme.Card;
+
+            Label lblSumTitle = new Label();
+            lblSumTitle.UseMnemonic = false;
+            lblSumTitle.Text = "▤  Server & Service Summary";
+            lblSumTitle.Font = new Font("Segoe UI Semibold", 10f);
+            lblSumTitle.ForeColor = Theme.TextPrimary;
+            lblSumTitle.AutoSize = true;
+            lblSumTitle.Location = new Point(2, 6);
+
+            FlowLayoutPanel sumFilterFlow = new FlowLayoutPanel();
+            sumFilterFlow.Dock = DockStyle.Right;
+            sumFilterFlow.Width = 360;
+            sumFilterFlow.FlowDirection = FlowDirection.RightToLeft;
+            sumFilterFlow.BackColor = Theme.Card;
+
+            _btnSumAlerts = MakeFilterPill("Alerts", false);
+            _btnSumInfra = MakeFilterPill("Infra", false);
+            _btnSumTracked = MakeFilterPill("Tracked", false);
+            _btnSumAll = MakeFilterPill("All", true);
+
+            _btnSumAll.Click += delegate { SetSummaryFilter("All"); };
+            _btnSumTracked.Click += delegate { SetSummaryFilter("Tracked"); };
+            _btnSumInfra.Click += delegate { SetSummaryFilter("Infra"); };
+            _btnSumAlerts.Click += delegate { SetSummaryFilter("Alerts"); };
+
+            sumFilterFlow.Controls.AddRange(new Control[] { _btnSumAlerts, _btnSumInfra, _btnSumTracked, _btnSumAll });
+            sumHdr.Controls.Add(lblSumTitle);
+            sumHdr.Controls.Add(sumFilterFlow);
+
+            _gridSummary = CreateModernGrid();
+            _gridSummary.Columns.Add("Type", "Type");
+            _gridSummary.Columns.Add("Name", "Service / Component");
+            _gridSummary.Columns.Add("Status", "Status");
+            _gridSummary.Columns.Add("Target", "Target");
+            _gridSummary.Columns.Add("Result", "Probe / Summary");
+            _gridSummary.Columns.Add("Expiry", "Expiry / Detail");
+            _gridSummary.Columns.Add("Notes", "Notes");
+            _gridSummary.Columns["Type"].Width = 78;
+            _gridSummary.Columns["Name"].Width = 185;
+            _gridSummary.Columns["Status"].Width = 86;
+            _gridSummary.Columns["Target"].Width = 135;
+            _gridSummary.Columns["Result"].Width = 185;
+            _gridSummary.Columns["Expiry"].Width = 125;
+            _gridSummary.Columns["Notes"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            AttachGridMenus(_gridSummary);
+
+            sumCard.Controls.Add(_gridSummary);
+            sumCard.Controls.Add(sumHdr);
+
+            p.Controls.Add(sumCard);
+            p.Controls.Add(midRow);
+            p.Controls.Add(kpiRow);
+            p.Controls.Add(hero);
+            return p;
+        }
+
+        private Panel BuildDetailPage()
+        {
+            Panel p = new Panel();
+            p.Dock = DockStyle.Fill;
+            p.BackColor = Theme.Canvas;
+
+            Panel hdr = new Panel();
+            hdr.Dock = DockStyle.Top;
+            hdr.Height = 46;
+            hdr.BackColor = Theme.Canvas;
+
+            _lblPageTitle = new Label();
+            _lblPageTitle.Text = "Services & Checks";
+            _lblPageTitle.Font = new Font("Segoe UI Semibold", 14.5f);
+            _lblPageTitle.ForeColor = Theme.TextPrimary;
+            _lblPageTitle.AutoSize = true;
+            _lblPageTitle.Location = new Point(0, 8);
+
+            _pageToolbar = new FlowLayoutPanel();
+            _pageToolbar.Dock = DockStyle.Right;
+            _pageToolbar.Width = 520;
+            _pageToolbar.FlowDirection = FlowDirection.RightToLeft;
+            _pageToolbar.Padding = new Padding(0, 6, 0, 0);
+
+            _btnGridDelete = MakeTopBtn("Delete", Theme.RedBg, Theme.Red, Theme.Red, 76);
+            _btnGridEdit = MakeTopBtn("Edit", Theme.CardAlt, Theme.Border, Theme.TextPrimary, 72);
+            _btnGridRenew = MakeTopBtn("Mark Renewed (+Cycle)", Theme.GreenBg, Theme.Green, Theme.Green, 165);
+            _btnGridAdd = MakeTopBtn("+ Add Check", Theme.AccentSoft, Theme.Accent, Theme.Accent, 105);
+
+            _btnGridAdd.Click += OnAddClick;
+            _btnGridEdit.Click += OnEditClick;
+            _btnGridDelete.Click += OnDeleteClick;
+            _btnGridRenew.Click += OnRenewClick;
+
+            _pageToolbar.Controls.AddRange(new Control[] { _btnGridDelete, _btnGridEdit, _btnGridRenew, _btnGridAdd });
+            hdr.Controls.Add(_lblPageTitle);
+            hdr.Controls.Add(_pageToolbar);
+
+            RoundedCard gridCard = new RoundedCard();
+            gridCard.Dock = DockStyle.Fill;
+            gridCard.Padding = new Padding(14, 12, 14, 12);
+
+            _gridDetail = CreateModernGrid();
+            AttachGridMenus(_gridDetail);
+            gridCard.Controls.Add(_gridDetail);
+
+            p.Controls.Add(gridCard);
+            p.Controls.Add(hdr);
+            return p;
+        }
+
+        private void SwitchPage(string page)
+        {
+            _activePage = page;
+            _navDashboard.IsActive = (page == "Dashboard");
+            _navServices.IsActive = (page == "Services");
+            _navInfra.IsActive = (page == "Infra");
+            _navAlerts.IsActive = (page == "Alerts");
+            _navLogs.IsActive = (page == "Logs");
+            _navPerf.IsActive = (page == "Perf");
+
+            foreach (NavButton nb in _navButtons) nb.Invalidate();
+
+            _pageDashboard.Visible = (page == "Dashboard");
+            _pageSingleGrid.Visible = (page != "Dashboard");
+
+            if (page == "Services")
+            {
+                _lblPageTitle.Text = "Tracked Services, Tunnels, SSL & Expirations";
+                _pageToolbar.Visible = true;
+            }
+            else if (page == "Infra")
+            {
+                _lblPageTitle.Text = "Auto-Discovered Server & Infrastructure Health";
+                _pageToolbar.Visible = false;
+            }
+            else if (page == "Alerts")
+            {
+                _lblPageTitle.Text = "Active Alerts & Incidents (WARN / CRIT)";
+                _pageToolbar.Visible = false;
+            }
+            else if (page == "Logs")
+            {
+                _lblPageTitle.Text = "Probe & State Change Activity Log";
+                _pageToolbar.Visible = false;
+            }
+            else if (page == "Perf")
+            {
+                _lblPageTitle.Text = "Performance & Telemetry History";
+                _pageToolbar.Visible = false;
+            }
+
+            RenderCurrentView();
+        }
+
+        private void SetSummaryFilter(string filter)
+        {
+            _summaryFilter = filter;
+            StyleFilterPill(_btnSumAll, filter == "All");
+            StyleFilterPill(_btnSumTracked, filter == "Tracked");
+            StyleFilterPill(_btnSumInfra, filter == "Infra");
+            StyleFilterPill(_btnSumAlerts, filter == "Alerts");
+            RenderSummaryGrid();
+        }
+
+        private void StyleFilterPill(Button b, bool active)
+        {
+            b.BackColor = active ? Theme.AccentSoft : Theme.CardAlt;
+            b.ForeColor = active ? Theme.Accent : Theme.TextMuted;
+        }
+
+        private void OnTimerTick(object sender, EventArgs e)
+        {
+            _fastTick++;
+            if (_fastTick >= 5 && !_isRefreshing && _lastSnap != null)
+            {
+                _fastTick = 0;
+                AutoDiscovery.SampleFastTelemetry(_lastSnap.Host);
+                RecordTelemetry(_lastSnap.Host);
+                _chartMain.SetSamples(_history);
+                _meterCpu.Percent = _lastSnap.Host.CpuPercent;
+                _meterCpu.ValueLabel = string.Format("{0:F0}%", _lastSnap.Host.CpuPercent);
+                _meterCpu.Invalidate();
+                _meterNet.Percent = Math.Min(100.0, _lastSnap.Host.NetMbps * 2.0);
+                _meterNet.ValueLabel = string.Format("{0:F1} Mbps", _lastSnap.Host.NetMbps);
+                _meterNet.Invalidate();
+            }
+
+            if (_isRefreshing) return;
+            _countdown--;
+            if (_countdown <= 0)
+            {
+                _countdown = _cfg.RefreshIntervalSeconds;
+                TriggerRefreshAsync();
+            }
+            else
+            {
+                _lblCountdown.Text = string.Format("Next: {0}s", _countdown);
+            }
+        }
+
+        private void TriggerRefreshAsync()
+        {
+            if (_isRefreshing) return;
+            _isRefreshing = true;
+            _lblCountdown.Text = "Probing...";
+
+            Thread t = new Thread(delegate()
+            {
+                MonitorSnapshot snap = AutoDiscovery.CollectSnapshot(_cfg, _configPath);
+                if (this.IsHandleCreated && !this.IsDisposed)
+                {
+                    try { this.BeginInvoke((MethodInvoker)delegate { ApplySnapshot(snap); }); } catch { }
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private void ApplySnapshot(MonitorSnapshot snap)
+        {
+            _lastSnap = snap;
+            _isRefreshing = false;
+            _countdown = _cfg.RefreshIntervalSeconds;
+            _lblCountdown.Text = string.Format("Updated {0} | {1}s", snap.Timestamp.ToString("HH:mm:ss"), _countdown);
+
+            RecordTelemetry(snap.Host);
+
+            // Hero + Sidebar
+            int total = snap.OkCount + snap.WarnCount + snap.CritCount + snap.InfoCount;
+            int healthy = snap.OkCount + snap.InfoCount;
+            double healthPct = total > 0 ? (healthy / (double)total) * 100.0 : 100.0;
+
+            _lblHeroUser.Location = new Point(_lblHeroWelcome.Right - 4, 2);
+            _lblHeroSub.Text = string.Format(
+                "Host health at {0:F1}%  •  OK: {1}  |  WARN: {2}  |  CRIT: {3}  |  Uptime: {4}  |  {5}",
+                healthPct, snap.OkCount, snap.WarnCount, snap.CritCount, snap.Host.Uptime, snap.Host.OsName);
+            _lblSideSub.Text = snap.Host.LocalIps;
+
+            // KPI Cards
+            _kpiChecks.ValueText = total.ToString();
+            _kpiChecks.UnitText = "Checks";
+            _kpiChecks.FooterLeft = string.Format("{0} Healthy", healthy);
+            if (snap.CritCount > 0)
+            {
+                _kpiChecks.BadgeText = snap.CritCount + " CRIT";
+                _kpiChecks.BadgeColor = Theme.Red;
+                _kpiChecks.BadgeBg = Theme.RedBg;
+            }
+            else if (snap.WarnCount > 0)
+            {
+                _kpiChecks.BadgeText = snap.WarnCount + " WARN";
+                _kpiChecks.BadgeColor = Theme.Amber;
+                _kpiChecks.BadgeBg = Theme.AmberBg;
+            }
+            else
+            {
+                _kpiChecks.BadgeText = "All OK";
+                _kpiChecks.BadgeColor = Theme.Green;
+                _kpiChecks.BadgeBg = Theme.GreenBg;
+            }
+            _kpiChecks.Invalidate();
+
+            double cpuD = _prevCpu >= 0 ? snap.Host.CpuPercent - _prevCpu : 0;
+            _prevCpu = snap.Host.CpuPercent;
+            _kpiCpu.ValueText = string.Format("{0:F0}%", snap.Host.CpuPercent);
+            _kpiCpu.FooterLeft = snap.Host.Hostname;
+            _kpiCpu.BadgeText = string.Format("{0}{1:F0}%", cpuD >= 0 ? "+" : "", cpuD);
+            _kpiCpu.BadgeColor = snap.Host.CpuPercent >= 85 ? Theme.Red : Theme.Green;
+            _kpiCpu.BadgeBg = snap.Host.CpuPercent >= 85 ? Theme.RedBg : Theme.GreenBg;
+            _kpiCpu.Invalidate();
+
+            double ramD = _prevRam >= 0 ? snap.Host.RamPercent - _prevRam : 0;
+            _prevRam = snap.Host.RamPercent;
+            _kpiRam.ValueText = string.Format("{0:F0}%", snap.Host.RamPercent);
+            _kpiRam.FooterLeft = snap.Host.RamUsage;
+            _kpiRam.BadgeText = string.Format("{0}{1:F0}%", ramD >= 0 ? "+" : "", ramD);
+            _kpiRam.BadgeColor = snap.Host.RamPercent >= 88 ? Theme.Red : Theme.Amber;
+            _kpiRam.BadgeBg = snap.Host.RamPercent >= 88 ? Theme.RedBg : Theme.AmberBg;
+            _kpiRam.Invalidate();
+
+            bool netUp = snap.Host.InternetLatencyMs > 0;
+            _kpiNet.ValueText = netUp ? string.Format("{0:F0}", snap.Host.InternetLatencyMs) : "Down";
+            _kpiNet.UnitText = netUp ? "ms" : "";
+            _kpiNet.FooterLeft = string.Format("{0:F2} Mbps I/O", snap.Host.NetMbps);
+            _kpiNet.BadgeText = netUp ? "Online" : "Offline";
+            _kpiNet.BadgeColor = netUp ? Theme.Green : Theme.Red;
+            _kpiNet.BadgeBg = netUp ? Theme.GreenBg : Theme.RedBg;
+            _kpiNet.Invalidate();
+
+            // Segmented Resource Meters
+            _meterCpu.Percent = snap.Host.CpuPercent;
+            _meterCpu.ValueLabel = string.Format("{0:F0}%", snap.Host.CpuPercent);
+            _meterCpu.Invalidate();
+
+            _meterRam.Percent = snap.Host.RamPercent;
+            _meterRam.ValueLabel = string.Format("{0:F0}%", snap.Host.RamPercent);
+            _meterRam.Invalidate();
+
+            _meterDisk.Percent = snap.Host.DiskPercent;
+            _meterDisk.ValueLabel = string.Format("{0:F0}%", snap.Host.DiskPercent);
+            _meterDisk.Invalidate();
+
+            double netPct = Math.Min(100.0, snap.Host.NetMbps * 2.0);
+            _meterNet.Percent = netPct;
+            _meterNet.ValueLabel = string.Format("{0:F1} Mbps", snap.Host.NetMbps);
+            _meterNet.Invalidate();
+
+            _chartMain.SetSamples(_history);
+
+            // Anomalies box
+            List<string> issues = new List<string>();
+            foreach (TrackedResult tr in snap.Tracked)
+                if (tr.Status == StatusLevel.CRIT || tr.Status == StatusLevel.WARN)
+                    issues.Add(string.Format("■ {0}: {1}", tr.Name, tr.ProbeStatus));
+            foreach (InfraResult ir in snap.Infra)
+                if (ir.Status == StatusLevel.CRIT || ir.Status == StatusLevel.WARN)
+                    issues.Add(string.Format("■ {0}: {1}", ir.Component, ir.Summary));
+
+            _navAlerts.BadgeCount = issues.Count;
+            _navAlerts.Invalidate();
+            _btnViewAlertsTop.Text = issues.Count > 0 ? string.Format("⚠ Alerts ({0})", issues.Count) : "⚠ View Alerts";
+
+            if (issues.Count == 0)
+            {
+                _lblAnomalyHeader.Text = "✓  0 active anomalies detected";
+                _lblAnomalyHeader.ForeColor = Theme.Green;
+                _lblAnomalyBody.Text = "All monitored checks and server roles are healthy.";
+            }
+            else
+            {
+                _lblAnomalyHeader.Text = string.Format("⚠  {0} active alert(s) detected", issues.Count);
+                _lblAnomalyHeader.ForeColor = snap.CritCount > 0 ? Theme.Red : Theme.Amber;
+                _lblAnomalyBody.Text = string.Join("\n", issues.GetRange(0, Math.Min(2, issues.Count)).ToArray());
+            }
+
+            UpdateTrayAndAlerts(snap);
+            RenderCurrentView();
+        }
+
+        private void RecordTelemetry(HostSummary host)
+        {
+            _history.Add(new TelemetrySample
+            {
+                Time = DateTime.Now,
+                CpuPercent = host.CpuPercent,
+                RamPercent = host.RamPercent,
+                DiskPercent = host.DiskPercent,
+                LatencyMs = host.InternetLatencyMs,
+                NetMbps = host.NetMbps
+            });
+            if (_history.Count > 45) _history.RemoveAt(0);
+        }
+
+        private void RenderCurrentView()
+        {
+            if (_activePage == "Dashboard") RenderSummaryGrid();
+            else RenderDetailGrid();
+        }
+
+        private void RenderSummaryGrid()
+        {
+            if (_lastSnap == null) return;
+            _gridSummary.SuspendLayout();
+            _gridSummary.Rows.Clear();
+
+            if (_summaryFilter == "All" || _summaryFilter == "Tracked" || _summaryFilter == "Alerts")
+            {
+                foreach (TrackedResult tr in _lastSnap.Tracked)
+                {
+                    if (_summaryFilter == "Alerts" && tr.Status != StatusLevel.WARN && tr.Status != StatusLevel.CRIT) continue;
+                    if (!MatchesSearch(tr.Name, tr.Category, tr.TargetDisplay, tr.ProbeStatus, tr.Notes)) continue;
+                    int idx = _gridSummary.Rows.Add(tr.Category, tr.Name, StatusLabel(tr.Status),
+                        tr.TargetDisplay, tr.ProbeStatus,
+                        tr.ExpiryDisplay == "-" ? tr.DaysLeftDisplay : string.Format("{0} ({1})", tr.ExpiryDisplay, tr.DaysLeftDisplay),
+                        tr.Notes);
+                    _gridSummary.Rows[idx].Tag = tr;
+                }
+            }
+
+            if (_summaryFilter == "All" || _summaryFilter == "Infra" || _summaryFilter == "Alerts")
+            {
+                foreach (InfraResult ir in _lastSnap.Infra)
+                {
+                    if (_summaryFilter == "Alerts" && ir.Status != StatusLevel.WARN && ir.Status != StatusLevel.CRIT) continue;
+                    if (!MatchesSearch(ir.Component, ir.Summary, ir.Details, "", "")) continue;
+                    int idx = _gridSummary.Rows.Add("Infra", ir.Component, StatusLabel(ir.Status),
+                        Environment.MachineName, ir.Summary, "-", ir.Details);
+                    _gridSummary.Rows[idx].Tag = ir;
+                }
+            }
+            _gridSummary.ResumeLayout();
+        }
+
+        private void RenderDetailGrid()
+        {
+            _gridDetail.SuspendLayout();
+            _gridDetail.Columns.Clear();
+            _gridDetail.Rows.Clear();
+
+            if (_activePage == "Services")
+            {
+                _gridDetail.Columns.Add("Status", "Status");
+                _gridDetail.Columns.Add("Category", "Category");
+                _gridDetail.Columns.Add("Name", "Name");
+                _gridDetail.Columns.Add("Target", "Target / Probe");
+                _gridDetail.Columns.Add("Result", "Probe Result");
+                _gridDetail.Columns.Add("Expiry", "Expires / Last");
+                _gridDetail.Columns.Add("DaysLeft", "Remaining");
+                _gridDetail.Columns.Add("Notes", "Notes");
+                _gridDetail.Columns["Status"].Width = 94;
+                _gridDetail.Columns["Category"].Width = 120;
+                _gridDetail.Columns["Name"].Width = 220;
+                _gridDetail.Columns["Target"].Width = 185;
+                _gridDetail.Columns["Result"].Width = 195;
+                _gridDetail.Columns["Expiry"].Width = 125;
+                _gridDetail.Columns["DaysLeft"].Width = 100;
+                _gridDetail.Columns["Notes"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+
+                if (_lastSnap != null)
+                {
+                    foreach (TrackedResult tr in _lastSnap.Tracked)
+                    {
+                        if (!MatchesSearch(tr.Name, tr.Category, tr.TargetDisplay, tr.ProbeStatus, tr.Notes)) continue;
+                        int idx = _gridDetail.Rows.Add(StatusLabel(tr.Status), tr.Category, tr.Name,
+                            tr.TargetDisplay, tr.ProbeStatus, tr.ExpiryDisplay, tr.DaysLeftDisplay, tr.Notes);
+                        _gridDetail.Rows[idx].Tag = tr;
+                    }
+                }
+            }
+            else if (_activePage == "Infra")
+            {
+                _gridDetail.Columns.Add("Status", "Status");
+                _gridDetail.Columns.Add("Component", "Component");
+                _gridDetail.Columns.Add("Summary", "Summary");
+                _gridDetail.Columns.Add("Details", "Details");
+                _gridDetail.Columns["Status"].Width = 94;
+                _gridDetail.Columns["Component"].Width = 240;
+                _gridDetail.Columns["Summary"].Width = 280;
+                _gridDetail.Columns["Details"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+
+                if (_lastSnap != null)
+                {
+                    foreach (InfraResult ir in _lastSnap.Infra)
+                    {
+                        if (!MatchesSearch(ir.Component, ir.Summary, ir.Details, "", "")) continue;
+                        int idx = _gridDetail.Rows.Add(StatusLabel(ir.Status), ir.Component, ir.Summary, ir.Details);
+                        _gridDetail.Rows[idx].Tag = ir;
+                    }
+                }
+            }
+            else if (_activePage == "Alerts")
+            {
+                _gridDetail.Columns.Add("Status", "Status");
+                _gridDetail.Columns.Add("Source", "Source");
+                _gridDetail.Columns.Add("Name", "Item");
+                _gridDetail.Columns.Add("Detail", "Alert Detail");
+                _gridDetail.Columns["Status"].Width = 94;
+                _gridDetail.Columns["Source"].Width = 140;
+                _gridDetail.Columns["Name"].Width = 250;
+                _gridDetail.Columns["Detail"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+
+                if (_lastSnap != null)
+                {
+                    foreach (TrackedResult tr in _lastSnap.Tracked)
+                    {
+                        if (tr.Status != StatusLevel.WARN && tr.Status != StatusLevel.CRIT) continue;
+                        int idx = _gridDetail.Rows.Add(StatusLabel(tr.Status), tr.Category, tr.Name,
+                            string.Format("{0} | Exp: {1} ({2})", tr.ProbeStatus, tr.ExpiryDisplay, tr.DaysLeftDisplay));
+                        _gridDetail.Rows[idx].Tag = tr;
+                    }
+                    foreach (InfraResult ir in _lastSnap.Infra)
+                    {
+                        if (ir.Status != StatusLevel.WARN && ir.Status != StatusLevel.CRIT) continue;
+                        int idx = _gridDetail.Rows.Add(StatusLabel(ir.Status), "Infrastructure", ir.Component,
+                            string.Format("{0} — {1}", ir.Summary, ir.Details));
+                        _gridDetail.Rows[idx].Tag = ir;
+                    }
+                }
+            }
+            else if (_activePage == "Logs")
+            {
+                _gridDetail.Columns.Add("Time", "Timestamp");
+                _gridDetail.Columns.Add("Status", "Status");
+                _gridDetail.Columns.Add("Source", "Source");
+                _gridDetail.Columns.Add("Message", "Event");
+                _gridDetail.Columns["Time"].Width = 155;
+                _gridDetail.Columns["Status"].Width = 94;
+                _gridDetail.Columns["Source"].Width = 160;
+                _gridDetail.Columns["Message"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+
+                for (int i = _logs.Count - 1; i >= 0; i--)
+                {
+                    ActivityLogEntry le = _logs[i];
+                    _gridDetail.Rows.Add(le.Time.ToString("yyyy-MM-dd HH:mm:ss"), StatusLabel(le.Level), le.Source, le.Message);
+                }
+            }
+            else if (_activePage == "Perf")
+            {
+                _gridDetail.Columns.Add("Time", "Sample Time");
+                _gridDetail.Columns.Add("CPU", "CPU %");
+                _gridDetail.Columns.Add("RAM", "Memory %");
+                _gridDetail.Columns.Add("Disk", "Disk Used %");
+                _gridDetail.Columns.Add("Ping", "Internet Ping");
+                _gridDetail.Columns.Add("Net", "Network I/O");
+                _gridDetail.Columns["Time"].Width = 160;
+                _gridDetail.Columns["CPU"].Width = 110;
+                _gridDetail.Columns["RAM"].Width = 110;
+                _gridDetail.Columns["Disk"].Width = 110;
+                _gridDetail.Columns["Ping"].Width = 130;
+                _gridDetail.Columns["Net"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+
+                for (int i = _history.Count - 1; i >= 0; i--)
+                {
+                    TelemetrySample s = _history[i];
+                    _gridDetail.Rows.Add(s.Time.ToString("HH:mm:ss"),
+                        string.Format("{0:F0}%", s.CpuPercent),
+                        string.Format("{0:F0}%", s.RamPercent),
+                        string.Format("{0:F0}%", s.DiskPercent),
+                        string.Format("{0:F0} ms", s.LatencyMs),
+                        string.Format("{0:F2} Mbps", s.NetMbps));
+                }
+            }
+
+            _gridDetail.ResumeLayout();
+            UpdateDetailToolbar();
+        }
+
+        private bool MatchesSearch(params string[] fields)
+        {
+            if (string.IsNullOrEmpty(_searchQuery)) return true;
+            foreach (string f in fields)
+            {
+                if (!string.IsNullOrEmpty(f) && f.IndexOf(_searchQuery, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        private string StatusLabel(StatusLevel st)
+        {
+            switch (st)
+            {
+                case StatusLevel.CRIT: return "Critical";
+                case StatusLevel.WARN: return "Warning";
+                case StatusLevel.INFO: return "Info";
+                default: return "Healthy";
+            }
+        }
+
+        private DataGridView CreateModernGrid()
+        {
+            DataGridView g = new DataGridView();
+            g.Dock = DockStyle.Fill;
+            g.ReadOnly = true;
+            g.AllowUserToAddRows = false;
+            g.AllowUserToDeleteRows = false;
+            g.AllowUserToResizeRows = false;
+            g.RowHeadersVisible = false;
+            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            g.MultiSelect = false;
+            g.BackgroundColor = Theme.Card;
+            g.BorderStyle = BorderStyle.None;
+            g.GridColor = Theme.Border;
+            g.EnableHeadersVisualStyles = false;
+            g.ColumnHeadersHeight = 34;
+            g.RowTemplate.Height = 34;
+            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
+            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+            g.ColumnHeadersDefaultCellStyle.BackColor = Theme.CardAlt;
+            g.ColumnHeadersDefaultCellStyle.ForeColor = Theme.TextMuted;
+            g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 8.8f);
+            g.DefaultCellStyle.BackColor = Theme.Card;
+            g.DefaultCellStyle.ForeColor = Theme.TextPrimary;
+            g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(30, 38, 52);
+            g.DefaultCellStyle.SelectionForeColor = Color.White;
+            g.DefaultCellStyle.Padding = new Padding(4, 0, 4, 0);
+
+            g.CellPainting += OnGridCellPainting;
+            typeof(DataGridView).InvokeMember("DoubleBuffered",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.SetProperty,
+                null, g, new object[] { true });
+            return g;
+        }
+
+        private void OnGridCellPainting(object sender, DataGridViewCellPaintingEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0) return;
+            DataGridView g = sender as DataGridView;
+            if (g == null || !string.Equals(g.Columns[e.ColumnIndex].Name, "Status", StringComparison.OrdinalIgnoreCase))
+                return;
+
+            e.PaintBackground(e.CellBounds, true);
+            string txt = Convert.ToString(e.Value ?? "");
+            Color fg = Theme.Green;
+            Color bg = Theme.GreenBg;
+            if (txt == "Critical") { fg = Theme.Red; bg = Theme.RedBg; }
+            else if (txt == "Warning") { fg = Theme.Amber; bg = Theme.AmberBg; }
+            else if (txt == "Info") { fg = Theme.TextMuted; bg = Theme.CardAlt; }
+
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle pill = new Rectangle(e.CellBounds.X + 8, e.CellBounds.Y + 6, e.CellBounds.Width - 16, e.CellBounds.Height - 12);
+            using (GraphicsPath gp = Theme.RoundedPath(pill, 6))
+            using (SolidBrush bbg = new SolidBrush(bg))
+            using (SolidBrush bfg = new SolidBrush(fg))
+            using (Font pf = new Font("Segoe UI Semibold", 8.2f))
+            {
+                e.Graphics.FillPath(bbg, gp);
+                StringFormat sf = new StringFormat();
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Center;
+                e.Graphics.DrawString(txt, pf, bfg, pill, sf);
+            }
+            e.Handled = true;
+        }
+
+        private void AttachGridMenus(DataGridView g)
+        {
+            g.CellDoubleClick += delegate { OnEditClick(this, EventArgs.Empty); };
+            g.SelectionChanged += delegate { UpdateDetailToolbar(); };
+
+            ContextMenuStrip ctx = new ContextMenuStrip();
+            ctx.Items.Add("Edit Check", null, OnEditClick);
+            ctx.Items.Add("Mark Renewed (+Cycle)", null, OnRenewClick);
+            ctx.Items.Add("Delete Check", null, OnDeleteClick);
+            g.ContextMenuStrip = ctx;
+        }
+
+        private TrackedResult GetSelectedTracked()
+        {
+            DataGridView g = _activePage == "Dashboard" ? _gridSummary : _gridDetail;
+            if (g.SelectedRows.Count == 0) return null;
+            return g.SelectedRows[0].Tag as TrackedResult;
+        }
+
+        private void UpdateDetailToolbar()
+        {
+            TrackedResult tr = GetSelectedTracked();
+            bool editable = tr != null && tr.IsEditable && tr.SourceEntry != null;
+            if (_btnGridEdit != null) _btnGridEdit.Enabled = editable;
+            if (_btnGridDelete != null) _btnGridDelete.Enabled = editable;
+            if (_btnGridRenew != null) _btnGridRenew.Enabled = editable && !string.IsNullOrEmpty(tr.SourceEntry.ExpiryDate) &&
+                !string.Equals(tr.SourceEntry.ExpiryDate, "Perpetual", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void UpdateTrayAndAlerts(MonitorSnapshot snap)
+        {
+            StatusLevel worst = snap.CritCount > 0 ? StatusLevel.CRIT : (snap.WarnCount > 0 ? StatusLevel.WARN : StatusLevel.OK);
+            Icon newIcon = IconHelper.CreateStatusIcon(worst);
+            Icon oldIcon = this.Icon;
+            this.Icon = newIcon;
+            _trayIcon.Icon = newIcon;
+            if (oldIcon != null) oldIcon.Dispose();
+
+            string tip = string.Format("MS Monitor ({0}) - OK:{1} WARN:{2} CRIT:{3}",
+                snap.Host.Hostname, snap.OkCount, snap.WarnCount, snap.CritCount);
+            if (tip.Length > 63) tip = tip.Substring(0, 63);
+            _trayIcon.Text = tip;
+
+            List<string> newlyDegraded = new List<string>();
+            Dictionary<string, StatusLevel> current = new Dictionary<string, StatusLevel>();
+
+            foreach (TrackedResult tr in snap.Tracked)
+            {
+                string key = "T:" + tr.Id;
+                current[key] = tr.Status;
+                if ((tr.Status == StatusLevel.CRIT || tr.Status == StatusLevel.WARN) &&
+                    (!_prevAlerts.ContainsKey(key) || _prevAlerts[key] < tr.Status))
+                {
+                    string msg = string.Format("{0}: {1}", tr.Name, tr.ProbeStatus);
+                    newlyDegraded.Add("[" + tr.Status + "] " + msg);
+                    AddLog(tr.Status, tr.Category, msg);
+                }
+            }
+            foreach (InfraResult ir in snap.Infra)
+            {
+                string key = "I:" + ir.Component;
+                current[key] = ir.Status;
+                if ((ir.Status == StatusLevel.CRIT || ir.Status == StatusLevel.WARN) &&
+                    (!_prevAlerts.ContainsKey(key) || _prevAlerts[key] < ir.Status))
+                {
+                    string msg = string.Format("{0}: {1}", ir.Component, ir.Summary);
+                    newlyDegraded.Add("[" + ir.Status + "] " + msg);
+                    AddLog(ir.Status, "Infrastructure", msg);
+                }
+            }
+            _prevAlerts = current;
+
+            if (_cfg.EnableTrayNotifications && newlyDegraded.Count > 0)
+            {
+                string body = string.Join("\n", newlyDegraded.GetRange(0, Math.Min(4, newlyDegraded.Count)).ToArray());
+                _trayIcon.ShowBalloonTip(5000, "MS Server Monitor Alert", body,
+                    worst == StatusLevel.CRIT ? ToolTipIcon.Error : ToolTipIcon.Warning);
+            }
+        }
+
+        private void AddLog(StatusLevel level, string source, string msg)
+        {
+            _logs.Add(new ActivityLogEntry { Time = DateTime.Now, Level = level, Source = source, Message = msg });
+            if (_logs.Count > 300) _logs.RemoveAt(0);
         }
 
         private void InitializeTray()
@@ -274,11 +1275,7 @@ namespace MSServerMonitor
             menu.Items.Add("Open Dashboard", null, delegate { RestoreFromTray(); });
             menu.Items.Add("Refresh Now", null, delegate { TriggerRefreshAsync(); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Exit MS Server Monitor", null, delegate
-            {
-                _forceExit = true;
-                this.Close();
-            });
+            menu.Items.Add("Exit MS Server Monitor", null, delegate { _forceExit = true; this.Close(); });
 
             _trayIcon = new NotifyIcon();
             _trayIcon.Icon = this.Icon;
@@ -292,8 +1289,7 @@ namespace MSServerMonitor
         {
             this.Show();
             this.ShowInTaskbar = true;
-            if (this.WindowState == FormWindowState.Minimized)
-                this.WindowState = FormWindowState.Normal;
+            if (this.WindowState == FormWindowState.Minimized) this.WindowState = FormWindowState.Normal;
             this.Activate();
         }
 
@@ -307,212 +1303,7 @@ namespace MSServerMonitor
                 return;
             }
             if (_timer != null) _timer.Stop();
-            if (_trayIcon != null)
-            {
-                _trayIcon.Visible = false;
-                _trayIcon.Dispose();
-            }
-        }
-
-        private void OnTimerTick(object sender, EventArgs e)
-        {
-            if (_isRefreshing) return;
-            _countdown--;
-            if (_countdown <= 0)
-            {
-                _countdown = _cfg.RefreshIntervalSeconds;
-                TriggerRefreshAsync();
-            }
-            else
-            {
-                _lblRefreshState.Text = string.Format("Next: {0}s", _countdown);
-            }
-        }
-
-        private void TriggerRefreshAsync()
-        {
-            if (_isRefreshing) return;
-            _isRefreshing = true;
-            _lblRefreshState.Text = "Probing...";
-            _btnRefresh.Enabled = false;
-
-            Thread t = new Thread(delegate()
-            {
-                MonitorSnapshot snap = AutoDiscovery.CollectSnapshot(_cfg, _configPath);
-                if (this.IsHandleCreated && !this.IsDisposed)
-                {
-                    try
-                    {
-                        this.BeginInvoke((MethodInvoker)delegate { ApplySnapshot(snap); });
-                    }
-                    catch { }
-                }
-            });
-            t.IsBackground = true;
-            t.Start();
-        }
-
-        private void ApplySnapshot(MonitorSnapshot snap)
-        {
-            _lastSnap = snap;
-            _isRefreshing = false;
-            _btnRefresh.Enabled = true;
-            _countdown = _cfg.RefreshIntervalSeconds;
-            _lblRefreshState.Text = string.Format("Updated {0} | Next: {1}s", snap.Timestamp.ToString("HH:mm:ss"), _countdown);
-
-            string wanPart = string.IsNullOrEmpty(snap.Host.ActiveWan) || snap.Host.ActiveWan == "-"
-                ? ""
-                : string.Format(" | WAN: {0}", snap.Host.ActiveWan);
-            _lblHostInfo.Text = string.Format("{0} ({1}) | {2} | IP: {3} | CPU: {4} | RAM: {5} | Up: {6}{7}",
-                snap.Host.Hostname, snap.Host.DomainOrWorkgroup, snap.Host.OsName,
-                snap.Host.LocalIps, snap.Host.CpuUsage, snap.Host.RamUsage, snap.Host.Uptime, wanPart);
-
-            _lblOkPill.Text = string.Format("OK: {0}", snap.OkCount);
-            _lblWarnPill.Text = string.Format("WARN: {0}", snap.WarnCount);
-            _lblCritPill.Text = string.Format("CRIT: {0}", snap.CritCount);
-            _lblInfoPill.Text = string.Format("INFO: {0}", snap.InfoCount);
-
-            RenderGrids();
-            UpdateTrayAndAlerts(snap);
-        }
-
-        private void RenderGrids()
-        {
-            if (_lastSnap == null) return;
-
-            _gridTracked.SuspendLayout();
-            _gridTracked.Rows.Clear();
-            foreach (TrackedResult tr in _lastSnap.Tracked)
-            {
-                if (_alertsOnly && tr.Status != StatusLevel.WARN && tr.Status != StatusLevel.CRIT) continue;
-                int idx = _gridTracked.Rows.Add(
-                    tr.Status.ToString(), tr.Category, tr.Name, tr.TargetDisplay,
-                    tr.ProbeStatus, tr.ExpiryDisplay, tr.DaysLeftDisplay, tr.Notes);
-                DataGridViewRow row = _gridTracked.Rows[idx];
-                row.Tag = tr;
-                StyleRow(row, tr.Status);
-            }
-            _gridTracked.ResumeLayout();
-
-            _gridInfra.SuspendLayout();
-            _gridInfra.Rows.Clear();
-            foreach (InfraResult ir in _lastSnap.Infra)
-            {
-                if (_alertsOnly && ir.Status != StatusLevel.WARN && ir.Status != StatusLevel.CRIT) continue;
-                int idx = _gridInfra.Rows.Add(ir.Status.ToString(), ir.Component, ir.Summary, ir.Details);
-                DataGridViewRow row = _gridInfra.Rows[idx];
-                row.Tag = ir;
-                StyleRow(row, ir.Status);
-            }
-            _gridInfra.ResumeLayout();
-            UpdateToolbarButtons();
-        }
-
-        private void StyleRow(DataGridViewRow row, StatusLevel st)
-        {
-            Color badgeBg;
-            Color badgeFg;
-            Color rowBg = Color.FromArgb(15, 23, 42);
-            switch (st)
-            {
-                case StatusLevel.CRIT:
-                    badgeBg = Color.FromArgb(153, 27, 27);
-                    badgeFg = Color.FromArgb(254, 202, 202);
-                    rowBg = Color.FromArgb(38, 17, 24);
-                    break;
-                case StatusLevel.WARN:
-                    badgeBg = Color.FromArgb(146, 64, 14);
-                    badgeFg = Color.FromArgb(253, 230, 138);
-                    rowBg = Color.FromArgb(33, 26, 17);
-                    break;
-                case StatusLevel.INFO:
-                    badgeBg = Color.FromArgb(51, 65, 85);
-                    badgeFg = Color.FromArgb(203, 213, 225);
-                    break;
-                default:
-                    badgeBg = Color.FromArgb(6, 95, 70);
-                    badgeFg = Color.FromArgb(167, 243, 208);
-                    break;
-            }
-            row.DefaultCellStyle.BackColor = rowBg;
-            row.DefaultCellStyle.ForeColor = Color.FromArgb(226, 232, 240);
-            row.Cells[0].Style.BackColor = badgeBg;
-            row.Cells[0].Style.ForeColor = badgeFg;
-            row.Cells[0].Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
-            row.Cells[0].Style.Font = new Font("Segoe UI Bold", 8.5f);
-        }
-
-        private void UpdateTrayAndAlerts(MonitorSnapshot snap)
-        {
-            StatusLevel worst = snap.CritCount > 0 ? StatusLevel.CRIT : (snap.WarnCount > 0 ? StatusLevel.WARN : StatusLevel.OK);
-            Icon newIcon = IconHelper.CreateStatusIcon(worst);
-            Icon oldFormIcon = this.Icon;
-            this.Icon = newIcon;
-            _trayIcon.Icon = newIcon;
-            if (oldFormIcon != null) oldFormIcon.Dispose();
-
-            string tip = string.Format("MS Monitor ({0}) - OK:{1} WARN:{2} CRIT:{3}",
-                snap.Host.Hostname, snap.OkCount, snap.WarnCount, snap.CritCount);
-            if (tip.Length > 63) tip = tip.Substring(0, 63);
-            _trayIcon.Text = tip;
-
-            if (!_cfg.EnableTrayNotifications) return;
-
-            List<string> newlyDegraded = new List<string>();
-            Dictionary<string, StatusLevel> current = new Dictionary<string, StatusLevel>();
-
-            foreach (TrackedResult tr in snap.Tracked)
-            {
-                string key = "T:" + tr.Id;
-                current[key] = tr.Status;
-                if ((tr.Status == StatusLevel.CRIT || tr.Status == StatusLevel.WARN) &&
-                    (!_prevAlerts.ContainsKey(key) || _prevAlerts[key] < tr.Status))
-                {
-                    newlyDegraded.Add(string.Format("[{0}] {1}: {2}", tr.Status, tr.Name, tr.ProbeStatus));
-                }
-            }
-            foreach (InfraResult ir in snap.Infra)
-            {
-                string key = "I:" + ir.Component;
-                current[key] = ir.Status;
-                if ((ir.Status == StatusLevel.CRIT || ir.Status == StatusLevel.WARN) &&
-                    (!_prevAlerts.ContainsKey(key) || _prevAlerts[key] < ir.Status))
-                {
-                    newlyDegraded.Add(string.Format("[{0}] {1}: {2}", ir.Status, ir.Component, ir.Summary));
-                }
-            }
-            _prevAlerts = current;
-
-            if (newlyDegraded.Count > 0)
-            {
-                string body = string.Join("\n", newlyDegraded.GetRange(0, Math.Min(4, newlyDegraded.Count)).ToArray());
-                _trayIcon.ShowBalloonTip(5000, "MS Server Monitor Alert", body,
-                    worst == StatusLevel.CRIT ? ToolTipIcon.Error : ToolTipIcon.Warning);
-            }
-        }
-
-        private void SetFilterMode(bool alertsOnly)
-        {
-            _alertsOnly = alertsOnly;
-            _btnFilterAll.BackColor = !alertsOnly ? Color.FromArgb(14, 165, 233) : Color.FromArgb(30, 41, 59);
-            _btnFilterAlerts.BackColor = alertsOnly ? Color.FromArgb(217, 119, 6) : Color.FromArgb(30, 41, 59);
-            RenderGrids();
-        }
-
-        private TrackedResult GetSelectedTracked()
-        {
-            if (_gridTracked.SelectedRows.Count == 0) return null;
-            return _gridTracked.SelectedRows[0].Tag as TrackedResult;
-        }
-
-        private void UpdateToolbarButtons()
-        {
-            TrackedResult tr = GetSelectedTracked();
-            bool editable = tr != null && tr.IsEditable && tr.SourceEntry != null;
-            _btnEdit.Enabled = editable;
-            _btnDelete.Enabled = editable;
-            _btnRenew.Enabled = editable && !string.IsNullOrEmpty(tr.SourceEntry.ExpiryDate) &&
-                !string.Equals(tr.SourceEntry.ExpiryDate, "Perpetual", StringComparison.OrdinalIgnoreCase);
+            if (_trayIcon != null) { _trayIcon.Visible = false; _trayIcon.Dispose(); }
         }
 
         private void OnAddClick(object sender, EventArgs e)
@@ -523,6 +1314,7 @@ namespace MSServerMonitor
                 {
                     _cfg.Services.Add(dlg.Result);
                     ConfigManager.Save(_configPath, _cfg);
+                    AddLog(StatusLevel.INFO, "Config", "Added check: " + dlg.Result.Name);
                     TriggerRefreshAsync();
                 }
             }
@@ -532,7 +1324,6 @@ namespace MSServerMonitor
         {
             TrackedResult tr = GetSelectedTracked();
             if (tr == null || !tr.IsEditable || tr.SourceEntry == null) return;
-
             using (ServiceEditDialog dlg = new ServiceEditDialog(tr.SourceEntry))
             {
                 if (dlg.ShowDialog(this) == DialogResult.OK)
@@ -540,6 +1331,7 @@ namespace MSServerMonitor
                     int idx = _cfg.Services.FindIndex(delegate(ServiceEntry x) { return x.Id == tr.SourceEntry.Id; });
                     if (idx >= 0) _cfg.Services[idx] = dlg.Result;
                     ConfigManager.Save(_configPath, _cfg);
+                    AddLog(StatusLevel.INFO, "Config", "Updated check: " + dlg.Result.Name);
                     TriggerRefreshAsync();
                 }
             }
@@ -549,12 +1341,12 @@ namespace MSServerMonitor
         {
             TrackedResult tr = GetSelectedTracked();
             if (tr == null || !tr.IsEditable || tr.SourceEntry == null) return;
-
             if (MessageBox.Show(string.Format("Delete '{0}'?", tr.Name), "Confirm Delete",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {
                 _cfg.Services.RemoveAll(delegate(ServiceEntry x) { return x.Id == tr.SourceEntry.Id; });
                 ConfigManager.Save(_configPath, _cfg);
+                AddLog(StatusLevel.INFO, "Config", "Deleted check: " + tr.Name);
                 TriggerRefreshAsync();
             }
         }
@@ -563,16 +1355,14 @@ namespace MSServerMonitor
         {
             TrackedResult tr = GetSelectedTracked();
             if (tr == null || !tr.IsEditable || tr.SourceEntry == null) return;
-
             int cycle = tr.SourceEntry.CycleDays > 0 ? tr.SourceEntry.CycleDays : 30;
             DateTime baseDate = DateTime.Today;
             DateTime parsed;
             if (DateTime.TryParse(tr.SourceEntry.ExpiryDate, out parsed) && parsed > DateTime.Today)
                 baseDate = parsed;
-
-            DateTime nextDate = baseDate.AddDays(cycle);
-            tr.SourceEntry.ExpiryDate = nextDate.ToString("yyyy-MM-dd");
+            tr.SourceEntry.ExpiryDate = baseDate.AddDays(cycle).ToString("yyyy-MM-dd");
             ConfigManager.Save(_configPath, _cfg);
+            AddLog(StatusLevel.OK, "Renewal", tr.Name + " -> " + tr.SourceEntry.ExpiryDate);
             TriggerRefreshAsync();
         }
 
@@ -603,82 +1393,45 @@ namespace MSServerMonitor
                     sb.AppendLine(string.Format("Host: {0} | {1} | {2}", _lastSnap.Host.Hostname, _lastSnap.Host.DomainOrWorkgroup, _lastSnap.Host.OsName));
                     sb.AppendLine(string.Format("Summary: OK={0} WARN={1} CRIT={2} INFO={3}", _lastSnap.OkCount, _lastSnap.WarnCount, _lastSnap.CritCount, _lastSnap.InfoCount));
                     sb.AppendLine();
-                    sb.AppendLine("=== TRACKED SERVICES & EXPIRATIONS ===");
                     foreach (TrackedResult tr in _lastSnap.Tracked)
-                    {
-                        sb.AppendLine(string.Format("[{0}] {1} | {2} | {3} | Exp: {4} ({5}) | {6}",
-                            tr.Status, tr.Category, tr.Name, tr.ProbeStatus, tr.ExpiryDisplay, tr.DaysLeftDisplay, tr.Notes));
-                    }
+                        sb.AppendLine(string.Format("[{0}] {1} | {2} | {3} | Exp: {4} ({5})", tr.Status, tr.Category, tr.Name, tr.ProbeStatus, tr.ExpiryDisplay, tr.DaysLeftDisplay));
                     sb.AppendLine();
-                    sb.AppendLine("=== INFRASTRUCTURE HEALTH ===");
                     foreach (InfraResult ir in _lastSnap.Infra)
-                    {
                         sb.AppendLine(string.Format("[{0}] {1}: {2} -- {3}", ir.Status, ir.Component, ir.Summary, ir.Details));
-                    }
                     File.WriteAllText(sfd.FileName, sb.ToString());
-                    MessageBox.Show("Report exported successfully.", "Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show("Report exported.", "Export", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }
         }
 
-        private DataGridView CreateStyledGrid()
-        {
-            DataGridView g = new DataGridView();
-            g.Dock = DockStyle.Fill;
-            g.ReadOnly = true;
-            g.AllowUserToAddRows = false;
-            g.AllowUserToDeleteRows = false;
-            g.AllowUserToResizeRows = false;
-            g.RowHeadersVisible = false;
-            g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            g.MultiSelect = false;
-            g.BackgroundColor = Color.FromArgb(15, 23, 42);
-            g.BorderStyle = BorderStyle.None;
-            g.GridColor = Color.FromArgb(30, 41, 59);
-            g.EnableHeadersVisualStyles = false;
-            g.ColumnHeadersHeight = 32;
-            g.RowTemplate.Height = 28;
-            g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-            g.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-            g.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(30, 41, 59);
-            g.ColumnHeadersDefaultCellStyle.ForeColor = Color.FromArgb(203, 213, 225);
-            g.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 9f);
-            g.DefaultCellStyle.SelectionBackColor = Color.FromArgb(30, 58, 138);
-            g.DefaultCellStyle.SelectionForeColor = Color.White;
-            typeof(DataGridView).InvokeMember("DoubleBuffered",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.SetProperty,
-                null, g, new object[] { true });
-            return g;
-        }
-
-        private Label MakePill(string text, Color bg, Color fg)
-        {
-            Label l = new Label();
-            l.Text = text;
-            l.BackColor = bg;
-            l.ForeColor = fg;
-            l.Font = new Font("Segoe UI Bold", 9.5f);
-            l.AutoSize = false;
-            l.Size = new Size(92, 32);
-            l.TextAlign = ContentAlignment.MiddleCenter;
-            l.Margin = new Padding(6, 0, 0, 0);
-            return l;
-        }
-
-        private Button MakeActionBtn(string text, Color bg)
+        private Button MakeTopBtn(string text, Color bg, Color border, Color fg, int width)
         {
             Button b = new Button();
             b.Text = text;
-            b.AutoSize = true;
-            b.MinimumSize = new Size(80, 30);
-            b.Padding = new Padding(8, 0, 8, 0);
+            b.Size = new Size(width, 32);
             b.FlatStyle = FlatStyle.Flat;
-            b.FlatAppearance.BorderSize = 0;
+            b.FlatAppearance.BorderSize = 1;
+            b.FlatAppearance.BorderColor = border;
             b.BackColor = bg;
-            b.ForeColor = Color.White;
-            b.Font = new Font("Segoe UI Semibold", 9f);
-            b.Margin = new Padding(0, 0, 6, 0);
+            b.ForeColor = fg;
+            b.Font = new Font("Segoe UI Semibold", 8.8f);
+            b.Margin = new Padding(6, 0, 0, 0);
             b.Cursor = Cursors.Hand;
+            return b;
+        }
+
+        private Button MakeFilterPill(string text, bool active)
+        {
+            Button b = new Button();
+            b.Text = text;
+            b.Size = new Size(74, 26);
+            b.FlatStyle = FlatStyle.Flat;
+            b.FlatAppearance.BorderSize = 1;
+            b.FlatAppearance.BorderColor = Theme.Border;
+            b.Font = new Font("Segoe UI Semibold", 8.4f);
+            b.Margin = new Padding(6, 4, 0, 0);
+            b.Cursor = Cursors.Hand;
+            StyleFilterPill(b, active);
             return b;
         }
     }
@@ -692,5 +1445,11 @@ namespace MSServerMonitor
 
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Auto)]
         public static extern int RegisterWindowMessage(string message);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+        public static extern bool ChangeWindowMessageFilterEx(IntPtr hwnd, int message, uint action, IntPtr pChangeFilterStruct);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        public static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
     }
 }

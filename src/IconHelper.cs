@@ -95,7 +95,7 @@ namespace MSServerMonitor
         {
             int[] sizes = new int[] { 16, 32, 48, 256 };
             byte[][] pngData = new byte[sizes.Length][];
-            Color accent = Color.FromArgb(56, 189, 248);
+            Color accent = Color.FromArgb(249, 115, 22);
 
             for (int i = 0; i < sizes.Length; i++)
             {

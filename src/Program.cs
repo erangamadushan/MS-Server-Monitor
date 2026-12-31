@@ -21,6 +21,7 @@ namespace MSServerMonitor
             bool portable = false;
             bool uninstall = false;
             bool silent = false;
+            bool newInstance = false;
 
             if (args != null)
             {
@@ -33,6 +34,7 @@ namespace MSServerMonitor
                     else if (low == "--portable") portable = true;
                     else if (low == "--uninstall" || low == "/uninstall") uninstall = true;
                     else if (low == "--silent" || low == "/s") silent = true;
+                    else if (low == "--new-instance") newInstance = true;
                 }
             }
 
@@ -69,7 +71,7 @@ namespace MSServerMonitor
             bool createdNew;
             using (Mutex mutex = new Mutex(true, @"Global\MSServerMonitor_SingleInstance", out createdNew))
             {
-                if (!createdNew)
+                if (!createdNew && !newInstance)
                 {
                     NativeMethods.PostMessage(NativeMethods.HWND_BROADCAST, DashboardForm.WM_SHOWME, IntPtr.Zero, IntPtr.Zero);
                     return 0;
