@@ -163,13 +163,17 @@ namespace MSServerMonitor
                 }
             }
 
-            // 3. Merge Router API data if MikroTik or Huawei
+            // 3. Merge Router API data if MikroTik, HuaweiONT, Huawei, or OpenWrt
             if (router != null)
             {
                 if (string.Equals(router.RouterType, "MikroTik", StringComparison.OrdinalIgnoreCase))
                     MergeMikroTikDevices(router, devices);
+                else if (string.Equals(router.RouterType, "HuaweiONT", StringComparison.OrdinalIgnoreCase))
+                    MergeHuaweiOntDevices(router, devices);
                 else if (string.Equals(router.RouterType, "Huawei", StringComparison.OrdinalIgnoreCase))
                     MergeHuaweiDevices(router, devices);
+                else if (string.Equals(router.RouterType, "OpenWrt", StringComparison.OrdinalIgnoreCase))
+                    MergeOpenWrtDevices(router, devices);
             }
 
             // 4. Mark locally firewalled / blocked IPs
@@ -311,11 +315,12 @@ namespace MSServerMonitor
                 string pass = ConfigManager.UnprotectSecret(router.EncryptedPassword);
                 string auth = Convert.ToBase64String(Encoding.ASCII.GetBytes((router.Username ?? "admin") + ":" + pass));
                 string baseUrl = "http://" + router.GatewayIp;
+                JavaScriptSerializer js = new JavaScriptSerializer();
 
+                // 1. DHCP Leases
                 string leasesJson = HttpGetWithAuth(baseUrl + "/rest/ip/dhcp-server/lease", auth);
                 if (!string.IsNullOrEmpty(leasesJson))
                 {
-                    JavaScriptSerializer js = new JavaScriptSerializer();
                     object[] arr = js.DeserializeObject(leasesJson) as object[];
                     if (arr != null)
                     {
@@ -323,21 +328,221 @@ namespace MSServerMonitor
                         {
                             Dictionary<string, object> d = item as Dictionary<string, object>;
                             if (d == null) continue;
-                            string ip = d.ContainsKey("address") && d["address"] != null ? d["address"].ToString() : "";
-                            string mac = d.ContainsKey("mac-address") && d["mac-address"] != null ? d["mac-address"].ToString().ToUpperInvariant() : "";
-                            string host = d.ContainsKey("host-name") && d["host-name"] != null ? d["host-name"].ToString() : "";
-                            string status = d.ContainsKey("status") && d["status"] != null ? d["status"].ToString() : "";
-                            bool blocked = d.ContainsKey("blocked") && d["blocked"] != null && d["blocked"].ToString() == "true";
+                            string ip = GetDictStr(d, "address");
+                            string mac = GetDictStr(d, "mac-address").ToUpperInvariant();
+                            string host = GetDictStr(d, "host-name");
+                            string status = GetDictStr(d, "status");
+                            bool blocked = GetDictStr(d, "blocked") == "true";
 
                             if (string.IsNullOrEmpty(ip)) continue;
                             LanDevice dev = devices.ContainsKey(ip) ? devices[ip] : new LanDevice { IpAddress = ip, LatencyMs = "-" };
                             if (!string.IsNullOrEmpty(mac)) dev.MacAddress = mac;
                             if (!string.IsNullOrEmpty(host)) dev.Hostname = host;
                             dev.Vendor = LookupVendor(dev.MacAddress);
-                            dev.Source = "MikroTik DHCP";
+                            dev.Source = "MikroTik";
                             dev.Status = blocked ? "Blocked" : (status == "bound" ? "Online" : status);
                             dev.IsBlocked = blocked;
-                            if (!devices.ContainsKey(ip)) devices[ip] = dev;
+                            devices[ip] = dev;
+                        }
+                    }
+                }
+
+                // 2. Kid Control per-device bytes & rate (bytes-down, bytes-up, rate-down, rate-up)
+                try
+                {
+                    string kidJson = HttpGetWithAuth(baseUrl + "/rest/ip/kid-control/device", auth);
+                    object[] kArr = js.DeserializeObject(kidJson) as object[];
+                    if (kArr != null)
+                    {
+                        foreach (object item in kArr)
+                        {
+                            Dictionary<string, object> d = item as Dictionary<string, object>;
+                            if (d == null) continue;
+                            string mac = GetDictStr(d, "mac-address").ToUpperInvariant();
+                            string ip = GetDictStr(d, "ip-address");
+                            long bDown = ParseLong(GetDictStr(d, "bytes-down"));
+                            long bUp = ParseLong(GetDictStr(d, "bytes-up"));
+                            string rDown = GetDictStr(d, "rate-down");
+                            string rUp = GetDictStr(d, "rate-up");
+                            LanDevice target = FindByIpOrMac(devices, ip, mac);
+                            if (target != null)
+                            {
+                                target.DownloadBytes = Math.Max(target.DownloadBytes, bDown);
+                                target.UploadBytes = Math.Max(target.UploadBytes, bUp);
+                                if (!string.IsNullOrEmpty(rDown) || !string.IsNullOrEmpty(rUp))
+                                    target.LiveRate = string.Format("↓{0} ↑{1}", rDown, rUp);
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                // 3. Simple Queues per-IP bytes (format "upload/download")
+                try
+                {
+                    string qJson = HttpGetWithAuth(baseUrl + "/rest/queue/simple", auth);
+                    object[] qArr = js.DeserializeObject(qJson) as object[];
+                    if (qArr != null)
+                    {
+                        foreach (object item in qArr)
+                        {
+                            Dictionary<string, object> d = item as Dictionary<string, object>;
+                            if (d == null) continue;
+                            string targetStr = GetDictStr(d, "target").Split('/')[0].Trim();
+                            string bytesStr = GetDictStr(d, "bytes");
+                            string rateStr = GetDictStr(d, "rate");
+                            LanDevice target = FindByIpOrMac(devices, targetStr, "");
+                            if (target != null && bytesStr.Contains("/"))
+                            {
+                                string[] parts = bytesStr.Split('/');
+                                long upB = ParseLong(parts[0]);
+                                long dnB = parts.Length > 1 ? ParseLong(parts[1]) : 0;
+                                if (dnB > target.DownloadBytes) target.DownloadBytes = dnB;
+                                if (upB > target.UploadBytes) target.UploadBytes = upB;
+                                if (string.IsNullOrEmpty(target.LiveRate) && !string.IsNullOrEmpty(rateStr))
+                                    target.LiveRate = rateStr;
+                            }
+                        }
+                    }
+                }
+                catch { }
+
+                // 4. Hotspot active users
+                try
+                {
+                    string hsJson = HttpGetWithAuth(baseUrl + "/rest/ip/hotspot/active", auth);
+                    object[] hArr = js.DeserializeObject(hsJson) as object[];
+                    if (hArr != null)
+                    {
+                        foreach (object item in hArr)
+                        {
+                            Dictionary<string, object> d = item as Dictionary<string, object>;
+                            if (d == null) continue;
+                            string ip = GetDictStr(d, "address");
+                            string mac = GetDictStr(d, "mac-address").ToUpperInvariant();
+                            string user = GetDictStr(d, "user");
+                            long bIn = ParseLong(GetDictStr(d, "bytes-in"));
+                            long bOut = ParseLong(GetDictStr(d, "bytes-out"));
+                            LanDevice target = FindByIpOrMac(devices, ip, mac);
+                            if (target != null)
+                            {
+                                if (!string.IsNullOrEmpty(user)) target.Hostname = user;
+                                target.DownloadBytes = Math.Max(target.DownloadBytes, bOut);
+                                target.UploadBytes = Math.Max(target.UploadBytes, bIn);
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            catch { }
+        }
+
+        private static void MergeHuaweiOntDevices(RouterProfile router, Dictionary<string, LanDevice> devices)
+        {
+            try
+            {
+                CookieContainer cookies = HuaweiOntLogin(router);
+                if (cookies == null) return;
+
+                string baseUrl = "http://" + router.GatewayIp;
+                string devHtml = HttpGetCookies(baseUrl + "/html/bbsp/common/GetLanUserDevInfo.asp", cookies, null);
+                if (string.IsNullOrEmpty(devHtml)) return;
+
+                foreach (Match m in Regex.Matches(devHtml, @"new\s+USERDevice(?:New)?\s*\(([^;]+)\)", RegexOptions.IgnoreCase | RegexOptions.Singleline))
+                {
+                    List<string> args = ParseJsStringArgs(m.Groups[1].Value);
+                    if (args.Count < 7) continue;
+                    string ip = args[1];
+                    string mac = args[2].ToUpperInvariant();
+                    string portType = args[3];
+                    string portId = args[4];
+                    string host = args.Count > 5 ? args[5] : "";
+                    string devStatus = args.Count > 8 ? args[8] : "Online";
+
+                    if (string.IsNullOrEmpty(ip) && string.IsNullOrEmpty(mac)) continue;
+                    if (string.Equals(devStatus, "Offline", StringComparison.OrdinalIgnoreCase) && !devices.ContainsKey(ip)) continue;
+
+                    LanDevice dev = !string.IsNullOrEmpty(ip) && devices.ContainsKey(ip)
+                        ? devices[ip]
+                        : new LanDevice { IpAddress = ip, LatencyMs = "Router" };
+                    if (!string.IsNullOrEmpty(mac)) dev.MacAddress = mac;
+                    if (!string.IsNullOrEmpty(host)) dev.Hostname = host;
+                    dev.Vendor = LookupVendor(dev.MacAddress);
+                    string pLabel = string.IsNullOrEmpty(portId) ? portType : (portType + " / " + portId);
+                    if (!dev.IsGateway && !dev.IsLocalHost) dev.ConnectionType = pLabel;
+                    dev.Source = "Huawei ONT";
+                    if (string.IsNullOrEmpty(dev.Status)) dev.Status = "Online";
+                    if (!string.IsNullOrEmpty(ip)) devices[ip] = dev;
+                }
+            }
+            catch { }
+        }
+
+        private static CookieContainer HuaweiOntLogin(RouterProfile router)
+        {
+            string pass = ConfigManager.UnprotectSecret(router.EncryptedPassword);
+            string user = string.IsNullOrEmpty(router.Username) ? "telecomadmin" : router.Username;
+            if (string.IsNullOrEmpty(pass)) return null;
+
+            string baseUrl = "http://" + router.GatewayIp;
+            CookieContainer cookies = new CookieContainer();
+            cookies.Add(new Uri(baseUrl), new Cookie("Cookie", "body:Language:english:id=-1"));
+
+            string rand = HttpPostCookies(baseUrl + "/asp/GetRandCount.asp", cookies, "");
+            if (string.IsNullOrEmpty(rand)) return null;
+            rand = rand.Trim().Trim('\uFEFF');
+
+            string b64Pass = Convert.ToBase64String(Encoding.UTF8.GetBytes(pass));
+            string form = string.Format("UserName={0}&PassWord={1}&Language=english&x.X_HW_Token={2}",
+                Uri.EscapeDataString(user), Uri.EscapeDataString(b64Pass), Uri.EscapeDataString(rand));
+
+            string resp = HttpPostCookies(baseUrl + "/login.cgi", cookies, form);
+            if (resp != null && resp.IndexOf("login.asp", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                resp.IndexOf("DivErrPage", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return null;
+            }
+            return cookies;
+        }
+
+        private static void MergeOpenWrtDevices(RouterProfile router, Dictionary<string, LanDevice> devices)
+        {
+            try
+            {
+                string pass = ConfigManager.UnprotectSecret(router.EncryptedPassword);
+                string user = string.IsNullOrEmpty(router.Username) ? "root" : router.Username;
+                string baseUrl = "http://" + router.GatewayIp;
+                JavaScriptSerializer js = new JavaScriptSerializer();
+
+                string authBody = string.Format("{{\"id\":1,\"method\":\"login\",\"params\":[\"{0}\",\"{1}\"]}}", user, pass);
+                string authResp = HttpPostJson(baseUrl + "/cgi-bin/luci/rpc/auth", authBody);
+                Dictionary<string, object> ar = js.DeserializeObject(authResp) as Dictionary<string, object>;
+                if (ar == null || !ar.ContainsKey("result") || ar["result"] == null) return;
+                string token = ar["result"].ToString();
+
+                string cmdBody = "{\"id\":2,\"method\":\"exec\",\"params\":[\"nlbwmon -c csv 2>/dev/null\"]}";
+                string cmdResp = HttpPostJson(baseUrl + "/cgi-bin/luci/rpc/sys?auth=" + Uri.EscapeDataString(token), cmdBody);
+                Dictionary<string, object> cr = js.DeserializeObject(cmdResp) as Dictionary<string, object>;
+                if (cr != null && cr.ContainsKey("result") && cr["result"] != null)
+                {
+                    string csv = cr["result"].ToString();
+                    string[] lines = csv.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                    foreach (string ln in lines)
+                    {
+                        if (ln.StartsWith("fam")) continue;
+                        string[] cols = ln.Split('\t', ',');
+                        if (cols.Length < 6) continue;
+                        string mac = cols[1].Trim().ToUpperInvariant();
+                        string ip = cols[2].Trim();
+                        long rxB = ParseLong(cols[4]);
+                        long txB = cols.Length > 6 ? ParseLong(cols[6]) : 0;
+                        LanDevice target = FindByIpOrMac(devices, ip, mac);
+                        if (target != null)
+                        {
+                            target.DownloadBytes += rxB;
+                            target.UploadBytes += txB;
+                            target.Source = "OpenWrt nlbwmon";
                         }
                     }
                 }
@@ -368,14 +573,18 @@ namespace MSServerMonitor
                     string mac = ExtractTag(block, "MacAddress").ToUpperInvariant();
                     string host = ExtractTag(block, "HostName");
                     string iface = ExtractTag(block, "InterfaceType");
+                    long rxB = ParseLong(ExtractTag(block, "RxBytes"));
+                    long txB = ParseLong(ExtractTag(block, "TxBytes"));
                     if (string.IsNullOrEmpty(ip)) continue;
 
                     LanDevice dev = devices.ContainsKey(ip) ? devices[ip] : new LanDevice { IpAddress = ip, LatencyMs = "-" };
                     if (!string.IsNullOrEmpty(mac)) dev.MacAddress = mac;
                     if (!string.IsNullOrEmpty(host)) dev.Hostname = host;
+                    if (rxB > 0) dev.DownloadBytes = rxB;
+                    if (txB > 0) dev.UploadBytes = txB;
                     dev.Vendor = LookupVendor(dev.MacAddress);
                     dev.ConnectionType = string.Equals(iface, "Ethernet", StringComparison.OrdinalIgnoreCase) ? "LAN / Ethernet" : (string.IsNullOrEmpty(iface) ? "Wi-Fi / LAN" : iface);
-                    dev.Source = "Router API";
+                    dev.Source = "Huawei HiLink";
                     if (string.IsNullOrEmpty(dev.Status)) dev.Status = "Online";
                     devices[ip] = dev;
                 }
@@ -408,6 +617,28 @@ namespace MSServerMonitor
                     string body = string.Format("{{\"chain\":\"forward\",\"src-mac-address\":\"{0}\",\"action\":\"drop\",\"comment\":\"MSMonitor-Block\"}}", dev.MacAddress);
                     HttpPostWithAuth("http://" + router.GatewayIp + "/rest/ip/firewall/filter/add", auth, body);
                     routerBlocked = true;
+                }
+                catch { }
+            }
+            else if (router != null && string.Equals(router.RouterType, "HuaweiONT", StringComparison.OrdinalIgnoreCase) &&
+                !string.IsNullOrEmpty(dev.MacAddress) && dev.MacAddress != "-")
+            {
+                try
+                {
+                    CookieContainer cookies = HuaweiOntLogin(router);
+                    if (cookies != null)
+                    {
+                        string baseUrl = "http://" + router.GatewayIp;
+                        string mfHtml = HttpGetCookies(baseUrl + "/html/bbsp/macfilter/macfilter.asp", cookies, null);
+                        Match mTok = Regex.Match(mfHtml ?? "", "id=\"onttoken\"[^>]*value=\"([^\"]+)\"", RegexOptions.IgnoreCase);
+                        if (mTok.Success)
+                        {
+                            string form = string.Format("x.SourceMACAddress={0}&x.Enabled=1&x.X_HW_Token={1}",
+                                Uri.EscapeDataString(dev.MacAddress), Uri.EscapeDataString(mTok.Groups[1].Value));
+                            HttpPostCookies(baseUrl + "/html/bbsp/macfilter/add.cgi?x=InternetGatewayDevice.X_HW_Security.MacFilter&RequestFile=html/bbsp/macfilter/macfilter.asp", cookies, form);
+                            routerBlocked = true;
+                        }
+                    }
                 }
                 catch { }
             }
@@ -504,6 +735,65 @@ namespace MSServerMonitor
             byte[] data = Encoding.UTF8.GetBytes(jsonBody);
             using (System.IO.Stream s = req.GetRequestStream()) s.Write(data, 0, data.Length);
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse()) { }
+        }
+
+        private static string GetDictStr(Dictionary<string, object> d, string key)
+        {
+            return d != null && d.ContainsKey(key) && d[key] != null ? d[key].ToString() : "";
+        }
+
+        private static long ParseLong(string s)
+        {
+            long v;
+            return long.TryParse((s ?? "").Trim(), out v) ? v : 0;
+        }
+
+        private static LanDevice FindByIpOrMac(Dictionary<string, LanDevice> devices, string ip, string mac)
+        {
+            if (!string.IsNullOrEmpty(ip) && devices.ContainsKey(ip)) return devices[ip];
+            if (!string.IsNullOrEmpty(mac))
+            {
+                foreach (LanDevice d in devices.Values)
+                {
+                    if (string.Equals(d.MacAddress, mac, StringComparison.OrdinalIgnoreCase)) return d;
+                }
+            }
+            return null;
+        }
+
+        private static List<string> ParseJsStringArgs(string raw)
+        {
+            List<string> list = new List<string>();
+            foreach (Match m in Regex.Matches(raw ?? "", "\"([^\"]*)\""))
+                list.Add(m.Groups[1].Value);
+            return list;
+        }
+
+        private static string HttpPostCookies(string url, CookieContainer cookies, string formBody)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "POST";
+            req.Timeout = 3000;
+            req.CookieContainer = cookies;
+            req.ContentType = "application/x-www-form-urlencoded";
+            byte[] data = Encoding.UTF8.GetBytes(formBody ?? "");
+            using (System.IO.Stream s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (System.IO.StreamReader sr = new System.IO.StreamReader(resp.GetResponseStream()))
+                return sr.ReadToEnd();
+        }
+
+        private static string HttpPostJson(string url, string jsonBody)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "POST";
+            req.Timeout = 3000;
+            req.ContentType = "application/json";
+            byte[] data = Encoding.UTF8.GetBytes(jsonBody ?? "");
+            using (System.IO.Stream s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (System.IO.StreamReader sr = new System.IO.StreamReader(resp.GetResponseStream()))
+                return sr.ReadToEnd();
         }
 
         private static string HttpGetCookies(string url, CookieContainer cookies, string reqToken)

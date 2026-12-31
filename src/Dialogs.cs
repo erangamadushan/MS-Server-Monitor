@@ -581,7 +581,7 @@ namespace MSServerMonitor
             _cmbType = new ComboBox();
             _cmbType.SetBounds(180, y - 2, 290, 26);
             _cmbType.DropDownStyle = ComboBoxStyle.DropDownList;
-            _cmbType.Items.AddRange(new string[] { "Universal", "MikroTik", "Huawei", "WebPortal" });
+            _cmbType.Items.AddRange(new string[] { "Universal", "HuaweiONT", "MikroTik", "OpenWrt", "Huawei", "WebPortal" });
             _cmbType.Text = string.IsNullOrEmpty(src.RouterType) ? "Universal" : src.RouterType;
             if (_cmbType.SelectedIndex < 0) _cmbType.SelectedIndex = 0;
             _cmbType.BackColor = Theme.CardAlt;
@@ -595,7 +595,7 @@ namespace MSServerMonitor
             _txtPass = AddRow("API Password:", ConfigManager.UnprotectSecret(src.EncryptedPassword), true, ref y);
 
             Label hint = new Label();
-            hint.Text = "Universal & WebPortal scan LAN ARP/DNS/NetBIOS automatically (no password needed).";
+            hint.Text = "MikroTik/OpenWrt pull per-user GB; HuaweiONT (HG8145V5) pulls ports & MAC block.";
             hint.ForeColor = Theme.TextDim;
             hint.Font = new Font("Segoe UI", 8.2f);
             hint.SetBounds(18, y, 456, 20);

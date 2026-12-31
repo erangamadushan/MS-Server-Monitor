@@ -6,7 +6,7 @@ namespace MSServerMonitor
 {
     public static class AppInfo
     {
-        public const string Version = "2.5.5";
+        public const string Version = "2.6.0";
         public const string RepoSlug = "erangamadushan/MS-Server-Monitor";
     }
 
@@ -163,6 +163,9 @@ namespace MSServerMonitor
         public bool IsGateway { get; set; }
         public bool IsLocalHost { get; set; }
         public string RouterRuleId { get; set; }
+        public long DownloadBytes { get; set; }
+        public long UploadBytes { get; set; }
+        public string LiveRate { get; set; }
     }
 
     public class TrackedResult

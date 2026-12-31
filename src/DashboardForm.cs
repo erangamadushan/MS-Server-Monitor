@@ -979,18 +979,22 @@ namespace MSServerMonitor
             _gridRouter.Columns.Add("IP", "IP Address");
             _gridRouter.Columns.Add("MAC", "MAC Address");
             _gridRouter.Columns.Add("Hostname", "Device / Hostname");
-            _gridRouter.Columns.Add("Vendor", "Vendor / Manufacturer");
+            _gridRouter.Columns.Add("Vendor", "Vendor");
             _gridRouter.Columns.Add("Conn", "Connection");
+            _gridRouter.Columns.Add("DL", "Download ↓");
+            _gridRouter.Columns.Add("UL", "Upload ↑");
+            _gridRouter.Columns.Add("TotData", "Total Data");
             _gridRouter.Columns.Add("Ping", "Latency");
-            _gridRouter.Columns.Add("Source", "Source");
-            _gridRouter.Columns["Status"].Width = 90;
-            _gridRouter.Columns["IP"].Width = 130;
-            _gridRouter.Columns["MAC"].Width = 148;
-            _gridRouter.Columns["Hostname"].Width = 190;
-            _gridRouter.Columns["Vendor"].Width = 165;
-            _gridRouter.Columns["Conn"].Width = 135;
-            _gridRouter.Columns["Ping"].Width = 80;
-            _gridRouter.Columns["Source"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _gridRouter.Columns["Status"].Width = 84;
+            _gridRouter.Columns["IP"].Width = 115;
+            _gridRouter.Columns["MAC"].Width = 136;
+            _gridRouter.Columns["Hostname"].Width = 165;
+            _gridRouter.Columns["Vendor"].Width = 120;
+            _gridRouter.Columns["Conn"].Width = 115;
+            _gridRouter.Columns["DL"].Width = 88;
+            _gridRouter.Columns["UL"].Width = 88;
+            _gridRouter.Columns["TotData"].Width = 92;
+            _gridRouter.Columns["Ping"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 
             ContextMenuStrip rctx = new ContextMenuStrip();
             rctx.Items.Add("Block / Remove Device", null, OnBlockDeviceClick);
@@ -1058,9 +1062,17 @@ namespace MSServerMonitor
                             _isScanningLan = false;
                             _btnScanLan.Enabled = true;
                             int blockedCount = 0;
-                            foreach (LanDevice ld in devs) if (ld.IsBlocked) blockedCount++;
-                            _lblRouterStatus.Text = string.Format("{0} ({1})  •  {2} device(s) online  •  {3} blocked  •  Scanned {4}",
-                                router.Name, router.GatewayIp, devs.Count, blockedCount, DateTime.Now.ToString("HH:mm:ss"));
+                            long sumRouterBytes = 0;
+                            foreach (LanDevice ld in devs)
+                            {
+                                if (ld.IsBlocked) blockedCount++;
+                                sumRouterBytes += ld.DownloadBytes + ld.UploadBytes;
+                            }
+                            string byteNote = sumRouterBytes > 0
+                                ? ("Total Router Data: " + DataUsageTracker.FormatBytes(sumRouterBytes))
+                                : "Per-user GB requires MikroTik / OpenWrt router";
+                            _lblRouterStatus.Text = string.Format("{0} ({1})  •  {2} online  •  {3} blocked  •  {4}  •  {5}",
+                                router.Name, router.GatewayIp, devs.Count, blockedCount, byteNote, DateTime.Now.ToString("HH:mm:ss"));
                             _navRouter.BadgeCount = devs.Count;
                             _navRouter.Invalidate();
                             RenderRouterGrid();
@@ -1081,10 +1093,14 @@ namespace MSServerMonitor
             foreach (LanDevice d in _lanDevices)
             {
                 if (!MatchesSearch(d.IpAddress, d.MacAddress, d.Hostname, d.Vendor, d.ConnectionType)) continue;
-                string st = d.IsBlocked ? "Critical" : (d.Status == "Online" ? "Healthy" : "Info");
+                bool hasBytes = d.DownloadBytes > 0 || d.UploadBytes > 0;
+                string dlStr = hasBytes ? DataUsageTracker.FormatBytes(d.DownloadBytes) : "-";
+                string ulStr = hasBytes ? DataUsageTracker.FormatBytes(d.UploadBytes) : "-";
+                string totStr = hasBytes ? DataUsageTracker.FormatBytes(d.DownloadBytes + d.UploadBytes) : "-";
                 int idx = _gridRouter.Rows.Add(
                     d.IsBlocked ? "Blocked" : "Online",
-                    d.IpAddress, d.MacAddress, d.Hostname, d.Vendor, d.ConnectionType, d.LatencyMs, d.Source);
+                    d.IpAddress, d.MacAddress, d.Hostname, d.Vendor, d.ConnectionType,
+                    dlStr, ulStr, totStr, d.LatencyMs);
                 _gridRouter.Rows[idx].Tag = d;
             }
             _gridRouter.ResumeLayout();
