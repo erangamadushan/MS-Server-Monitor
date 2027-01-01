@@ -294,26 +294,19 @@ namespace MSServerMonitor
         {
             _winTitleBar = new CaptionPanel();
             _winTitleBar.Dock = DockStyle.Top;
-            _winTitleBar.Height = Ui.S(38);
+            _winTitleBar.Height = Ui.S(36);
             _winTitleBar.BackColor = Theme.Sidebar;
-            Bitmap logo = IconHelper.LoadEmbeddedLogo(null);
             string titleStr = string.Format("MS Server Monitor  v{0}  •  {1}", AppInfo.Version, Environment.MachineName);
 
             _winTitleBar.Paint += delegate(object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                int icoSz = Ui.S(20);
-                int icoX = Ui.S(14);
-                int icoY = (_winTitleBar.Height - icoSz) / 2;
-                if (logo != null)
-                    e.Graphics.DrawImage(logo, new Rectangle(icoX, icoY, icoSz, icoSz));
                 using (Font tf = Ui.Semi(8.8f))
                 using (SolidBrush tb = new SolidBrush(Theme.TextMuted))
                 {
                     StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-                    e.Graphics.DrawString(titleStr, tf, tb, new RectangleF(icoX + icoSz + Ui.S(8), 0, Math.Max(80, _winTitleBar.Width - Ui.S(180)), _winTitleBar.Height), sf);
+                    e.Graphics.DrawString(titleStr, tf, tb, new RectangleF(Ui.S(16), 0, Math.Max(80, _winTitleBar.Width - Ui.S(160)), _winTitleBar.Height), sf);
                 }
                 using (Pen p = new Pen(Theme.Border, 1f))
                     e.Graphics.DrawLine(p, 0, _winTitleBar.Height - 1, _winTitleBar.Width, _winTitleBar.Height - 1);
