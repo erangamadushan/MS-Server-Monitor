@@ -409,19 +409,11 @@ namespace MSServerMonitor
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-                int boxSz = Ui.S(36);
+                int boxSz = Ui.S(38);
                 Rectangle box = new Rectangle(Ui.S(14), (brand.Height - boxSz) / 2, boxSz, boxSz);
-                using (GraphicsPath gp = Theme.RoundedPath(box, Ui.S(8)))
-                using (SolidBrush br = new SolidBrush(Theme.Card))
-                using (Pen bp = new Pen(Theme.Border, 1f))
-                {
-                    e.Graphics.FillPath(br, gp);
-                    e.Graphics.DrawPath(bp, gp);
-                }
                 if (brandLogo != null)
                 {
-                    int pad = Ui.S(3);
-                    e.Graphics.DrawImage(brandLogo, new Rectangle(box.X + pad, box.Y + pad, box.Width - pad * 2, box.Height - pad * 2));
+                    e.Graphics.DrawImage(brandLogo, box);
                 }
                 using (Font tf = Ui.Bold(12f))
                 using (SolidBrush tb = new SolidBrush(Theme.TextPrimary))

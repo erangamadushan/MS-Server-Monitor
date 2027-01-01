@@ -66,40 +66,37 @@ namespace MSServerMonitor
             Bitmap bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
             using (Graphics g = Graphics.FromImage(bmp))
             {
+                g.CompositingQuality = CompositingQuality.HighQuality;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.Clear(Color.Transparent);
-
-                float pad = size * 0.04f;
-                float w = size - pad * 2f;
-                float h = size - pad * 2f;
-
-                using (GraphicsPath path = CreateRoundedRect(new RectangleF(pad, pad, w, h), size * 0.22f))
-                {
-                    using (SolidBrush bg = new SolidBrush(Color.FromArgb(13, 16, 22)))
-                    {
-                        g.FillPath(bg, path);
-                    }
-                    using (Pen borderPen = new Pen(Color.FromArgb(55, 65, 81), Math.Max(1f, size * 0.04f)))
-                    {
-                        g.DrawPath(borderPen, path);
-                    }
-                }
 
                 using (Bitmap logo = LoadEmbeddedLogo(fallbackPngPath))
                 {
                     if (logo != null)
                     {
-                        float innerPad = size * 0.12f;
-                        g.DrawImage(logo, new RectangleF(innerPad, innerPad, size - innerPad * 2f, size - innerPad * 2f));
+                        float pad = drawStatusDot ? size * 0.04f : size * 0.02f;
+                        g.DrawImage(logo, new RectangleF(pad, pad, size - pad * 2f, size - pad * 2f));
+                    }
+                    else
+                    {
+                        float pad = size * 0.04f;
+                        using (GraphicsPath path = CreateRoundedRect(new RectangleF(pad, pad, size - pad * 2f, size - pad * 2f), size * 0.22f))
+                        using (SolidBrush bg = new SolidBrush(Color.FromArgb(13, 16, 22)))
+                        using (Pen borderPen = new Pen(Color.FromArgb(55, 65, 81), Math.Max(1f, size * 0.04f)))
+                        {
+                            g.FillPath(bg, path);
+                            g.DrawPath(borderPen, path);
+                        }
                     }
                 }
 
                 if (drawStatusDot)
                 {
                     float dotSize = Math.Max(7f, size * 0.30f);
-                    float dx = size - dotSize - size * 0.03f;
-                    float dy = size - dotSize - size * 0.03f;
+                    float dx = size - dotSize - size * 0.02f;
+                    float dy = size - dotSize - size * 0.02f;
                     using (SolidBrush ring = new SolidBrush(Color.FromArgb(13, 16, 22)))
                     using (SolidBrush dot = new SolidBrush(statusColor))
                     {
