@@ -292,10 +292,9 @@ namespace MSServerMonitor
                         Marshal.StructureToPtr(ncp, m.LParam, false);
                     }
                 }
-                m.Result = IntPtr.Zero;
-                return true;
             }
-            return false;
+            m.Result = IntPtr.Zero;
+            return true;
         }
 
         public static bool HandleResizeHitTest(Form f, ref Message m, int logicalGrip, int captionHeightPx)

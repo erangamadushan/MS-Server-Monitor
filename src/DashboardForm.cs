@@ -154,8 +154,8 @@ namespace MSServerMonitor
             get
             {
                 CreateParams cp = base.CreateParams;
-                // WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME | WS_SYSMENU -> Native Windows Aero Snap, System Menu, Resize & Taskbar toggle
-                cp.Style |= 0x00020000 | 0x00010000 | 0x00040000 | 0x00080000;
+                // WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME -> Native Windows Aero Snap, Resize & Taskbar toggle without classic Win32 caption bar
+                cp.Style |= 0x00020000 | 0x00010000 | 0x00040000;
                 return cp;
             }
         }
@@ -170,7 +170,6 @@ namespace MSServerMonitor
             }
             catch { }
             WindowChromeHelper.ApplyDwmChrome(this);
-            WindowChromeHelper.UpdateRoundedRegion(this, 14);
         }
 
         protected override void OnResize(EventArgs e)
@@ -178,7 +177,6 @@ namespace MSServerMonitor
             base.OnResize(e);
             if (this.IsHandleCreated)
             {
-                WindowChromeHelper.UpdateRoundedRegion(this, 14);
                 if (_btnMaxWin != null)
                     _btnMaxWin.Text = (this.WindowState == FormWindowState.Maximized) ? "❐" : "□";
                 UpdateDashboardResponsiveness();
@@ -191,6 +189,7 @@ namespace MSServerMonitor
         {
             if (m.Msg == WM_SHOWME) { RestoreFromTray(); return; }
             if (m.Msg == WM_EXIT_CLEAN) { _forceExit = true; this.Close(); return; }
+            if (m.Msg == 0x0086) { m.Result = (IntPtr)1; return; } // WM_NCACTIVATE: prevent classic Win32 frame redraw
             if (WindowChromeHelper.HandleNcCalcSize(this, ref m)) return;
             int capH = (_winTitleBar != null) ? _winTitleBar.Height : Ui.S(38);
             if (WindowChromeHelper.HandleResizeHitTest(this, ref m, 6, capH)) return;
@@ -282,10 +281,8 @@ namespace MSServerMonitor
             this.Paint += delegate(object s, PaintEventArgs e)
             {
                 if (Ui.IsWindows11 || this.WindowState == FormWindowState.Maximized) return;
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), Ui.S(14)))
                 using (Pen p = new Pen(Theme.Border, 1f))
-                    e.Graphics.DrawPath(p, gp);
+                    e.Graphics.DrawRectangle(p, 0, 0, this.Width - 1, this.Height - 1);
             };
             this.Load += delegate { UpdateDashboardResponsiveness(); AdjustRouterGridColumns(); };
             this.FormClosing += OnFormClosing;
