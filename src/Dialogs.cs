@@ -33,7 +33,7 @@ namespace MSServerMonitor
         {
             base.OnHandleCreated(e);
             WindowChromeHelper.ApplyDwmChrome(this);
-            WindowChromeHelper.UpdateRoundedRegion(this, 16);
+            WindowChromeHelper.UpdateRoundedRegion(this, 14);
         }
 
         public ServiceEditDialog(ServiceEntry existing)
@@ -43,65 +43,71 @@ namespace MSServerMonitor
 
             this.Text = existing != null ? "Edit Service / Check" : "Add Service / Check";
             this.FormBorderStyle = FormBorderStyle.None;
-            this.Size = new Size(496, 540);
+            Ui.FitDialogToScreen(this, 510, 540);
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = Theme.Canvas;
             this.ForeColor = Theme.TextPrimary;
-            this.Font = new Font("Segoe UI", 9.5f);
+            this.Font = Ui.Reg(9.5f);
             this.DoubleBuffered = true;
+            this.KeyPreview = true;
+            this.KeyDown += delegate(object ks, KeyEventArgs ke)
+            {
+                if (ke.KeyCode == Keys.Escape) { this.DialogResult = DialogResult.Cancel; this.Close(); }
+            };
 
             Panel hdr = DialogChrome.CreateHeader(this, this.Text);
+            Panel body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Canvas, AutoScroll = true };
+            this.Controls.Add(body);
             this.Controls.Add(hdr);
             this.Paint += delegate(object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 16))
+                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), Ui.S(14)))
                 using (Pen p = new Pen(Theme.Border, 1f))
                     e.Graphics.DrawPath(p, gp);
             };
 
-            int y = 58;
-            _txtName = AddTextRow("Display Name:", src.Name, ref y);
+            int padX = Ui.S(18);
+            int inputX = Ui.S(178);
+            int inputW = Math.Max(Ui.S(200), this.Width - inputX - Ui.S(24));
+            int y = Ui.S(16);
 
-            _cmbCategory = AddComboRow("Category:", new string[] {
+            _txtName = AddTextRow(body, "Display Name:", src.Name, padX, inputX, inputW, ref y);
+
+            _cmbCategory = AddComboRow(body, "Category:", new string[] {
                 "AWS / Cloud", "No-IP DDNS", "SSL / Domain", "Database", "Tunnel", "License", "Web / API", "Custom"
-            }, src.Category, true, ref y);
+            }, src.Category, true, padX, inputX, inputW, ref y);
 
-            _cmbProbe = AddComboRow("Probe Type:", new string[] {
+            _cmbProbe = AddComboRow(body, "Probe Type:", new string[] {
                 "TCP", "HTTP", "DNS", "PORT", "SERVICE", "EXPIRY"
-            }, string.IsNullOrEmpty(src.ProbeType) ? "TCP" : src.ProbeType, false, ref y);
+            }, string.IsNullOrEmpty(src.ProbeType) ? "TCP" : src.ProbeType, false, padX, inputX, inputW, ref y);
 
-            _txtTarget = AddTextRow("Target (Host/URL/Svc):", src.Target, ref y);
+            _txtTarget = AddTextRow(body, "Target (Host/URL/Svc):", src.Target, padX, inputX, inputW, ref y);
 
-            Label lblPort = MakeLabel("Port (TCP / PORT):", 18, y);
+            Label lblPort = MakeLabel("Port (TCP / PORT):", padX, y);
             _numPort = new NumericUpDown();
-            _numPort.SetBounds(175, y - 2, 110, 26);
+            _numPort.SetBounds(inputX, y - Ui.S(2), Ui.S(110), Ui.S(26));
             _numPort.Minimum = 0;
             _numPort.Maximum = 65535;
             _numPort.Value = Math.Max(0, Math.Min(65535, src.Port));
             StyleInput(_numPort);
-            this.Controls.Add(lblPort);
-            this.Controls.Add(_numPort);
-            y += 34;
+            body.Controls.Add(lblPort);
+            body.Controls.Add(_numPort);
+            y += Ui.S(35);
 
-            // Expiry section
-            Label lblExp = MakeLabel("Expiration Date:", 18, y);
+            Label lblExp = MakeLabel("Expiration Date:", padX, y);
             _dtExpiry = new DateTimePicker();
-            _dtExpiry.SetBounds(175, y - 2, 150, 26);
+            _dtExpiry.SetBounds(inputX, y - Ui.S(2), Ui.S(142), Ui.S(26));
             _dtExpiry.Format = DateTimePickerFormat.Custom;
             _dtExpiry.CustomFormat = "yyyy-MM-dd";
 
-            _chkNoExpiry = new CheckBox();
-            _chkNoExpiry.Text = "None";
-            _chkNoExpiry.SetBounds(332, y, 60, 24);
-            _chkNoExpiry.ForeColor = this.ForeColor;
+            _chkNoExpiry = new CheckBox { Text = "None", UseMnemonic = false, AutoSize = true, ForeColor = this.ForeColor };
+            _chkNoExpiry.Location = new Point(_dtExpiry.Right + Ui.S(8), y + Ui.S(1));
 
-            _chkPerpetual = new CheckBox();
-            _chkPerpetual.Text = "Perpetual";
-            _chkPerpetual.SetBounds(395, y, 80, 24);
-            _chkPerpetual.ForeColor = this.ForeColor;
+            _chkPerpetual = new CheckBox { Text = "Perpetual", UseMnemonic = false, AutoSize = true, ForeColor = this.ForeColor };
+            _chkPerpetual.Location = new Point(_dtExpiry.Right + Ui.S(70), y + Ui.S(1));
 
             DateTime parsed;
             if (string.Equals(src.ExpiryDate, "Perpetual", StringComparison.OrdinalIgnoreCase))
@@ -131,60 +137,57 @@ namespace MSServerMonitor
                 _dtExpiry.Enabled = !_chkNoExpiry.Checked && !_chkPerpetual.Checked;
             };
 
-            this.Controls.Add(lblExp);
-            this.Controls.Add(_dtExpiry);
-            this.Controls.Add(_chkNoExpiry);
-            this.Controls.Add(_chkPerpetual);
-            y += 34;
+            body.Controls.Add(lblExp);
+            body.Controls.Add(_dtExpiry);
+            body.Controls.Add(_chkNoExpiry);
+            body.Controls.Add(_chkPerpetual);
+            y += Ui.S(35);
 
-            // Thresholds
-            Label lblWarn = MakeLabel("Warn / Crit Days:", 18, y);
+            Label lblWarn = MakeLabel("Warn / Crit Days:", padX, y);
             _numWarn = new NumericUpDown();
-            _numWarn.SetBounds(175, y - 2, 70, 26);
+            _numWarn.SetBounds(inputX, y - Ui.S(2), Ui.S(72), Ui.S(26));
             _numWarn.Minimum = 1;
             _numWarn.Maximum = 365;
             _numWarn.Value = Math.Max(1, Math.Min(365, src.WarnDays > 0 ? src.WarnDays : 14));
             StyleInput(_numWarn);
 
             _numCrit = new NumericUpDown();
-            _numCrit.SetBounds(255, y - 2, 70, 26);
+            _numCrit.SetBounds(inputX + Ui.S(82), y - Ui.S(2), Ui.S(72), Ui.S(26));
             _numCrit.Minimum = 0;
             _numCrit.Maximum = 365;
             _numCrit.Value = Math.Max(0, Math.Min(365, src.CritDays >= 0 ? src.CritDays : 5));
             StyleInput(_numCrit);
-            this.Controls.Add(lblWarn);
-            this.Controls.Add(_numWarn);
-            this.Controls.Add(_numCrit);
-            y += 34;
+            body.Controls.Add(lblWarn);
+            body.Controls.Add(_numWarn);
+            body.Controls.Add(_numCrit);
+            y += Ui.S(35);
 
-            Label lblCycle = MakeLabel("Renewal Cycle (days):", 18, y);
+            Label lblCycle = MakeLabel("Renewal Cycle (days):", padX, y);
             _numCycle = new NumericUpDown();
-            _numCycle.SetBounds(175, y - 2, 90, 26);
+            _numCycle.SetBounds(inputX, y - Ui.S(2), Ui.S(92), Ui.S(26));
             _numCycle.Minimum = 1;
             _numCycle.Maximum = 3650;
             _numCycle.Value = Math.Max(1, Math.Min(3650, src.CycleDays > 0 ? src.CycleDays : 30));
             StyleInput(_numCycle);
-            this.Controls.Add(lblCycle);
-            this.Controls.Add(_numCycle);
-            y += 34;
+            body.Controls.Add(lblCycle);
+            body.Controls.Add(_numCycle);
+            y += Ui.S(35);
 
-            _txtNotes = AddTextRow("Notes:", src.Notes, ref y);
+            _txtNotes = AddTextRow(body, "Notes:", src.Notes, padX, inputX, inputW, ref y);
 
-            _chkEnabled = new CheckBox();
-            _chkEnabled.Text = "Enabled";
-            _chkEnabled.Checked = src.Enabled;
-            _chkEnabled.SetBounds(175, y, 120, 24);
-            _chkEnabled.ForeColor = this.ForeColor;
-            this.Controls.Add(_chkEnabled);
-            y += 40;
+            _chkEnabled = new CheckBox { Text = "Enabled", UseMnemonic = false, AutoSize = true, Checked = src.Enabled, ForeColor = this.ForeColor };
+            _chkEnabled.Location = new Point(inputX, y + Ui.S(2));
+            body.Controls.Add(_chkEnabled);
+            y += Ui.S(40);
 
-            PillButton btnSave = MakeButton("Save", 265, y, 96, Theme.Accent, Color.White);
+            int btnW = Ui.S(96);
+            PillButton btnSave = MakeButton("Save", this.Width - btnW * 2 - Ui.S(34), y, btnW, Theme.Accent, Color.White);
             btnSave.Click += OnSaveClick;
-            PillButton btnCancel = MakeButton("Cancel", 370, y, 96, Theme.CardAlt, Theme.TextPrimary);
+            PillButton btnCancel = MakeButton("Cancel", this.Width - btnW - Ui.S(24), y, btnW, Theme.CardAlt, Theme.TextPrimary);
             btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
 
-            this.Controls.Add(btnSave);
-            this.Controls.Add(btnCancel);
+            body.Controls.Add(btnSave);
+            body.Controls.Add(btnCancel);
         }
 
         private void OnSaveClick(object sender, EventArgs e)
@@ -216,36 +219,37 @@ namespace MSServerMonitor
         private Label MakeLabel(string text, int x, int y)
         {
             Label l = new Label();
+            l.UseMnemonic = false;
             l.Text = text;
-            l.SetBounds(x, y + 2, 150, 22);
-            l.ForeColor = Color.FromArgb(148, 163, 184);
+            l.SetBounds(x, y + Ui.S(2), Ui.S(155), Ui.S(22));
+            l.ForeColor = Theme.TextMuted;
             return l;
         }
 
-        private TextBox AddTextRow(string label, string value, ref int y)
+        private TextBox AddTextRow(Panel parent, string label, string value, int padX, int inputX, int inputW, ref int y)
         {
-            this.Controls.Add(MakeLabel(label, 18, y));
+            parent.Controls.Add(MakeLabel(label, padX, y));
             TextBox tb = new TextBox();
-            tb.SetBounds(175, y - 2, 290, 26);
+            tb.SetBounds(inputX, y - Ui.S(2), inputW, Ui.S(26));
             tb.Text = value ?? "";
             StyleInput(tb);
-            this.Controls.Add(tb);
-            y += 34;
+            parent.Controls.Add(tb);
+            y += Ui.S(35);
             return tb;
         }
 
-        private ComboBox AddComboRow(string label, string[] items, string value, bool editable, ref int y)
+        private ComboBox AddComboRow(Panel parent, string label, string[] items, string value, bool editable, int padX, int inputX, int inputW, ref int y)
         {
-            this.Controls.Add(MakeLabel(label, 18, y));
+            parent.Controls.Add(MakeLabel(label, padX, y));
             ComboBox cb = new ComboBox();
-            cb.SetBounds(175, y - 2, 290, 26);
+            cb.SetBounds(inputX, y - Ui.S(2), inputW, Ui.S(26));
             cb.DropDownStyle = editable ? ComboBoxStyle.DropDown : ComboBoxStyle.DropDownList;
             cb.Items.AddRange(items);
             cb.Text = value ?? "";
             if (!editable && cb.SelectedIndex < 0 && items.Length > 0) cb.SelectedIndex = 0;
             StyleInput(cb);
-            this.Controls.Add(cb);
-            y += 34;
+            parent.Controls.Add(cb);
+            y += Ui.S(35);
             return cb;
         }
 
@@ -259,7 +263,7 @@ namespace MSServerMonitor
         {
             PillButton b = new PillButton();
             b.Text = text;
-            b.SetBounds(x, y, w, 34);
+            b.SetBounds(x, y, w, Ui.S(34));
             b.CornerRadius = 15;
             b.FillColor = bg;
             b.HoverColor = ControlPaint.Light(bg, 0.08f);
@@ -287,7 +291,7 @@ namespace MSServerMonitor
         {
             base.OnHandleCreated(e);
             WindowChromeHelper.ApplyDwmChrome(this);
-            WindowChromeHelper.UpdateRoundedRegion(this, 16);
+            WindowChromeHelper.UpdateRoundedRegion(this, 14);
         }
 
         public SettingsDialog(MonitorConfig cfg, string configPath)
@@ -297,66 +301,78 @@ namespace MSServerMonitor
 
             this.Text = "MS Server Monitor - Settings";
             this.FormBorderStyle = FormBorderStyle.None;
-            this.Size = new Size(504, 526);
+            Ui.FitDialogToScreen(this, 520, 535);
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = Theme.Canvas;
             this.ForeColor = Theme.TextPrimary;
-            this.Font = new Font("Segoe UI", 9.5f);
+            this.Font = Ui.Reg(9.5f);
             this.DoubleBuffered = true;
+            this.KeyPreview = true;
+            this.KeyDown += delegate(object ks, KeyEventArgs ke)
+            {
+                if (ke.KeyCode == Keys.Escape) { this.DialogResult = DialogResult.Cancel; this.Close(); }
+            };
 
-            this.Controls.Add(DialogChrome.CreateHeader(this, "Settings"));
+            Panel hdr = DialogChrome.CreateHeader(this, "Settings");
+            Panel body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Canvas, AutoScroll = true };
+            this.Controls.Add(body);
+            this.Controls.Add(hdr);
             this.Paint += delegate(object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 16))
+                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), Ui.S(14)))
                 using (Pen p = new Pen(Theme.Border, 1f))
                     e.Graphics.DrawPath(p, gp);
             };
 
-            int y = 58;
-            _numRefresh = AddNum("Refresh Interval (sec):", cfg.RefreshIntervalSeconds, 15, 3600, ref y);
-            _numDiskWarn = AddNum("Disk Warn Free (%):", cfg.DiskWarnPercentFree, 2, 50, ref y);
-            _numDiskCrit = AddNum("Disk Crit Free (%):", cfg.DiskCritPercentFree, 1, 30, ref y);
-            _numCertWarn = AddNum("Cert Warn Days:", cfg.CertWarnDays, 1, 90, ref y);
-            _numDataCapGb = AddNum("Monthly Data Cap (GB, 0=Off):", (int)Math.Round(cfg.MonthlyDataCapGb), 0, 100000, ref y);
+            int padX = Ui.S(18);
+            int y = Ui.S(16);
+            _numRefresh = AddNum(body, "Refresh Interval (sec):", cfg.RefreshIntervalSeconds, 15, 3600, padX, ref y);
+            _numDiskWarn = AddNum(body, "Disk Warn Free (%):", cfg.DiskWarnPercentFree, 2, 50, padX, ref y);
+            _numDiskCrit = AddNum(body, "Disk Crit Free (%):", cfg.DiskCritPercentFree, 1, 30, padX, ref y);
+            _numCertWarn = AddNum(body, "Cert Warn Days:", cfg.CertWarnDays, 1, 90, padX, ref y);
+            _numDataCapGb = AddNum(body, "Monthly Data Cap (GB, 0=Off):", (int)Math.Round(cfg.MonthlyDataCapGb), 0, 100000, padX, ref y);
 
-            _chkTrayNotify = AddCheck("Show Tray Balloon Alerts on WARN/CRIT", cfg.EnableTrayNotifications, ref y);
-            _chkMinClose = AddCheck("Minimize to System Tray on Close (X)", cfg.MinimizeToTrayOnClose, ref y);
-            _chkAutostart = AddCheck("Start Automatically at Windows Logon", IsAutostartEnabled(), ref y);
+            _chkTrayNotify = AddCheck(body, "Show Tray Balloon Alerts on WARN/CRIT", cfg.EnableTrayNotifications, padX, ref y);
+            _chkMinClose = AddCheck(body, "Minimize to System Tray on Close (X)", cfg.MinimizeToTrayOnClose, padX, ref y);
+            _chkAutostart = AddCheck(body, "Start Automatically at Windows Logon", IsAutostartEnabled(), padX, ref y);
 
             Label lblIgn = new Label();
+            lblIgn.UseMnemonic = false;
             lblIgn.Text = "Ignored Auto-Start Services (comma-separated):";
-            lblIgn.SetBounds(18, y, 440, 22);
-            lblIgn.ForeColor = Color.FromArgb(148, 163, 184);
-            this.Controls.Add(lblIgn);
-            y += 24;
+            lblIgn.AutoSize = true;
+            lblIgn.Location = new Point(padX, y);
+            lblIgn.ForeColor = Theme.TextMuted;
+            body.Controls.Add(lblIgn);
+            y += Ui.S(24);
 
             _txtIgnored = new TextBox();
             _txtIgnored.Multiline = true;
             _txtIgnored.ScrollBars = ScrollBars.Vertical;
-            _txtIgnored.SetBounds(18, y, 448, 86);
+            _txtIgnored.SetBounds(padX, y, this.Width - padX * 2 - Ui.S(6), Ui.S(86));
             _txtIgnored.BackColor = Theme.CardAlt;
             _txtIgnored.ForeColor = Theme.TextPrimary;
             _txtIgnored.Text = cfg.IgnoredAutoServices != null ? string.Join(", ", cfg.IgnoredAutoServices.ToArray()) : "";
-            this.Controls.Add(_txtIgnored);
-            y += 100;
+            body.Controls.Add(_txtIgnored);
+            y += Ui.S(102);
 
-            PillButton btnFolder = MakeBtn("Open Config Folder", 18, y, 155, Theme.CardAlt, Theme.TextPrimary);
+            PillButton btnFolder = MakeBtn("Open Config Folder", padX, y, Ui.S(155), Theme.CardAlt, Theme.TextPrimary);
             btnFolder.Click += delegate
             {
                 try { Process.Start("explorer.exe", Path.GetDirectoryName(_configPath)); } catch { }
             };
 
-            PillButton btnSave = MakeBtn("Save", 272, y, 94, Theme.Accent, Color.White);
+            int btnW = Ui.S(94);
+            PillButton btnSave = MakeBtn("Save", this.Width - btnW * 2 - Ui.S(34), y, btnW, Theme.Accent, Color.White);
             btnSave.Click += OnSave;
-            PillButton btnCancel = MakeBtn("Cancel", 374, y, 94, Theme.CardAlt, Theme.TextPrimary);
+            PillButton btnCancel = MakeBtn("Cancel", this.Width - btnW - Ui.S(24), y, btnW, Theme.CardAlt, Theme.TextPrimary);
             btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
 
-            this.Controls.Add(btnFolder);
-            this.Controls.Add(btnSave);
-            this.Controls.Add(btnCancel);
+            body.Controls.Add(btnFolder);
+            body.Controls.Add(btnSave);
+            body.Controls.Add(btnCancel);
         }
 
         private void OnSave(object sender, EventArgs e)
@@ -437,35 +453,38 @@ namespace MSServerMonitor
             }
         }
 
-        private NumericUpDown AddNum(string label, int val, int min, int max, ref int y)
+        private NumericUpDown AddNum(Panel parent, string label, int val, int min, int max, int padX, ref int y)
         {
             Label l = new Label();
+            l.UseMnemonic = false;
             l.Text = label;
-            l.SetBounds(18, y + 2, 200, 22);
-            l.ForeColor = Color.FromArgb(148, 163, 184);
-            this.Controls.Add(l);
+            l.SetBounds(padX, y + Ui.S(2), Ui.S(215), Ui.S(22));
+            l.ForeColor = Theme.TextMuted;
+            parent.Controls.Add(l);
 
             NumericUpDown n = new NumericUpDown();
-            n.SetBounds(225, y - 2, 100, 26);
+            n.SetBounds(padX + Ui.S(222), y - Ui.S(2), Ui.S(105), Ui.S(26));
             n.Minimum = min;
             n.Maximum = max;
             n.Value = Math.Max(min, Math.Min(max, val));
-            n.BackColor = Color.FromArgb(30, 41, 59);
-            n.ForeColor = Color.FromArgb(241, 245, 249);
-            this.Controls.Add(n);
-            y += 32;
+            n.BackColor = Theme.CardAlt;
+            n.ForeColor = Theme.TextPrimary;
+            parent.Controls.Add(n);
+            y += Ui.S(33);
             return n;
         }
 
-        private CheckBox AddCheck(string text, bool checkedVal, ref int y)
+        private CheckBox AddCheck(Panel parent, string text, bool checkedVal, int padX, ref int y)
         {
             CheckBox cb = new CheckBox();
+            cb.UseMnemonic = false;
             cb.Text = text;
             cb.Checked = checkedVal;
-            cb.SetBounds(18, y, 440, 24);
+            cb.AutoSize = true;
+            cb.Location = new Point(padX, y);
             cb.ForeColor = this.ForeColor;
-            this.Controls.Add(cb);
-            y += 28;
+            parent.Controls.Add(cb);
+            y += Ui.S(28);
             return cb;
         }
 
@@ -473,7 +492,7 @@ namespace MSServerMonitor
         {
             PillButton b = new PillButton();
             b.Text = text;
-            b.SetBounds(x, y, w, 34);
+            b.SetBounds(x, y, w, Ui.S(34));
             b.CornerRadius = 15;
             b.FillColor = bg;
             b.HoverColor = ControlPaint.Light(bg, 0.08f);
@@ -489,7 +508,7 @@ namespace MSServerMonitor
         {
             Panel p = new Panel();
             p.Dock = DockStyle.Top;
-            p.Height = 42;
+            p.Height = Ui.S(42);
             p.BackColor = Theme.Sidebar;
             p.Paint += delegate(object s, PaintEventArgs e)
             {
@@ -502,11 +521,14 @@ namespace MSServerMonitor
             };
 
             Label lbl = new Label();
+            lbl.UseMnemonic = false;
             lbl.Text = title;
-            lbl.Font = new Font("Segoe UI Semibold", 10f);
+            lbl.Font = Ui.Semi(10f);
             lbl.ForeColor = Theme.TextPrimary;
-            lbl.AutoSize = true;
-            lbl.Location = new Point(16, 11);
+            lbl.AutoSize = false;
+            lbl.TextAlign = ContentAlignment.MiddleLeft;
+            lbl.SetBounds(Ui.S(16), Ui.S(4), Math.Max(120, dlg.Width - Ui.S(64)), Ui.S(34));
+            lbl.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             lbl.MouseDown += delegate(object s, MouseEventArgs e)
             {
                 if (e.Button == MouseButtons.Left) WindowChromeHelper.DragMove(dlg);
@@ -514,13 +536,14 @@ namespace MSServerMonitor
 
             PillButton btnX = new PillButton();
             btnX.Text = "✕";
-            btnX.Size = new Size(28, 26);
+            btnX.Size = Ui.Sz(28, 26);
             btnX.CornerRadius = 13;
             btnX.FillColor = Theme.CardAlt;
             btnX.HoverColor = Color.FromArgb(185, 28, 28);
             btnX.BorderColor = Color.Transparent;
             btnX.ForeColor = Theme.TextMuted;
-            btnX.Location = new Point(dlg.Width - 38, 8);
+            btnX.Location = new Point(dlg.Width - Ui.S(38), Ui.S(8));
+            btnX.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnX.Click += delegate { dlg.DialogResult = DialogResult.Cancel; dlg.Close(); };
 
             p.Controls.Add(lbl);
@@ -545,7 +568,7 @@ namespace MSServerMonitor
         {
             base.OnHandleCreated(e);
             WindowChromeHelper.ApplyDwmChrome(this);
-            WindowChromeHelper.UpdateRoundedRegion(this, 16);
+            WindowChromeHelper.UpdateRoundedRegion(this, 14);
         }
 
         public RouterEditDialog(RouterProfile existing)
@@ -555,80 +578,94 @@ namespace MSServerMonitor
 
             this.Text = existing != null ? "Edit Router" : "Add Router";
             this.FormBorderStyle = FormBorderStyle.None;
-            this.Size = new Size(496, 430);
+            Ui.FitDialogToScreen(this, 510, 440);
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = Theme.Canvas;
             this.ForeColor = Theme.TextPrimary;
-            this.Font = new Font("Segoe UI", 9.5f);
+            this.Font = Ui.Reg(9.5f);
             this.DoubleBuffered = true;
+            this.KeyPreview = true;
+            this.KeyDown += delegate(object ks, KeyEventArgs ke)
+            {
+                if (ke.KeyCode == Keys.Escape) { this.DialogResult = DialogResult.Cancel; this.Close(); }
+            };
 
-            this.Controls.Add(DialogChrome.CreateHeader(this, this.Text));
+            Panel hdr = DialogChrome.CreateHeader(this, this.Text);
+            Panel body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Canvas, AutoScroll = true };
+            this.Controls.Add(body);
+            this.Controls.Add(hdr);
             this.Paint += delegate(object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 16))
+                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), Ui.S(14)))
                 using (Pen p = new Pen(Theme.Border, 1f))
                     e.Graphics.DrawPath(p, gp);
             };
 
-            int y = 58;
-            _txtName = AddRow("Router Name:", src.Name, false, ref y);
-            _txtGateway = AddRow("Router / Gateway IP:", src.GatewayIp, false, ref y);
-            _txtPortal = AddRow("Web Portal URL:", string.IsNullOrEmpty(src.PortalUrl) ? "http://192.168.1.1" : src.PortalUrl, false, ref y);
+            int padX = Ui.S(18);
+            int inputX = Ui.S(178);
+            int inputW = Math.Max(Ui.S(200), this.Width - inputX - Ui.S(24));
+            int y = Ui.S(16);
 
-            Label lt = new Label { Text = "Adapter / Type:", ForeColor = Theme.TextMuted };
-            lt.SetBounds(18, y + 2, 155, 22);
+            _txtName = AddRow(body, "Router Name:", src.Name, false, padX, inputX, inputW, ref y);
+            _txtGateway = AddRow(body, "Router / Gateway IP:", src.GatewayIp, false, padX, inputX, inputW, ref y);
+            _txtPortal = AddRow(body, "Web Portal URL:", string.IsNullOrEmpty(src.PortalUrl) ? "http://192.168.1.1" : src.PortalUrl, false, padX, inputX, inputW, ref y);
+
+            Label lt = new Label { Text = "Adapter / Type:", UseMnemonic = false, ForeColor = Theme.TextMuted };
+            lt.SetBounds(padX, y + Ui.S(2), Ui.S(155), Ui.S(22));
             _cmbType = new ComboBox();
-            _cmbType.SetBounds(180, y - 2, 290, 26);
+            _cmbType.SetBounds(inputX, y - Ui.S(2), inputW, Ui.S(26));
             _cmbType.DropDownStyle = ComboBoxStyle.DropDownList;
             _cmbType.Items.AddRange(new string[] { "Universal", "HuaweiONT", "MikroTik", "OpenWrt", "Huawei", "WebPortal" });
             _cmbType.Text = string.IsNullOrEmpty(src.RouterType) ? "Universal" : src.RouterType;
             if (_cmbType.SelectedIndex < 0) _cmbType.SelectedIndex = 0;
             _cmbType.BackColor = Theme.CardAlt;
             _cmbType.ForeColor = Theme.TextPrimary;
-            this.Controls.Add(lt);
-            this.Controls.Add(_cmbType);
-            y += 36;
+            body.Controls.Add(lt);
+            body.Controls.Add(_cmbType);
+            y += Ui.S(36);
 
-            _txtSubnet = AddRow("Subnet (optional):", src.SubnetCidr, false, ref y);
-            _txtUser = AddRow("API Username:", src.Username, false, ref y);
-            _txtPass = AddRow("API Password:", ConfigManager.UnprotectSecret(src.EncryptedPassword), true, ref y);
+            _txtSubnet = AddRow(body, "Subnet (optional):", src.SubnetCidr, false, padX, inputX, inputW, ref y);
+            _txtUser = AddRow(body, "API Username:", src.Username, false, padX, inputX, inputW, ref y);
+            _txtPass = AddRow(body, "API Password:", ConfigManager.UnprotectSecret(src.EncryptedPassword), true, padX, inputX, inputW, ref y);
 
             Label hint = new Label();
+            hint.UseMnemonic = false;
             hint.Text = "MikroTik/OpenWrt pull per-user GB; HuaweiONT (HG8145V5) pulls ports & MAC block.";
             hint.ForeColor = Theme.TextDim;
-            hint.Font = new Font("Segoe UI", 8.2f);
-            hint.SetBounds(18, y, 456, 20);
-            this.Controls.Add(hint);
-            y += 32;
+            hint.Font = Ui.Reg(8.2f);
+            hint.SetBounds(padX, y, this.Width - padX * 2, Ui.S(22));
+            body.Controls.Add(hint);
+            y += Ui.S(32);
 
+            int btnW = Ui.S(96);
             PillButton btnSave = new PillButton { Text = "Save", CornerRadius = 15, FillColor = Theme.Accent, HoverColor = ControlPaint.Light(Theme.Accent, 0.08f), BorderColor = Theme.Border, ForeColor = Color.White };
-            btnSave.SetBounds(268, y, 96, 34);
+            btnSave.SetBounds(this.Width - btnW * 2 - Ui.S(34), y, btnW, Ui.S(34));
             btnSave.Click += OnSave;
 
             PillButton btnCancel = new PillButton { Text = "Cancel", CornerRadius = 15, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary };
-            btnCancel.SetBounds(372, y, 96, 34);
+            btnCancel.SetBounds(this.Width - btnW - Ui.S(24), y, btnW, Ui.S(34));
             btnCancel.Click += delegate { this.DialogResult = DialogResult.Cancel; this.Close(); };
 
-            this.Controls.Add(btnSave);
-            this.Controls.Add(btnCancel);
+            body.Controls.Add(btnSave);
+            body.Controls.Add(btnCancel);
         }
 
-        private TextBox AddRow(string label, string val, bool isPassword, ref int y)
+        private TextBox AddRow(Panel parent, string label, string val, bool isPassword, int padX, int inputX, int inputW, ref int y)
         {
-            Label l = new Label { Text = label, ForeColor = Theme.TextMuted };
-            l.SetBounds(18, y + 2, 155, 22);
+            Label l = new Label { Text = label, UseMnemonic = false, ForeColor = Theme.TextMuted };
+            l.SetBounds(padX, y + Ui.S(2), Ui.S(155), Ui.S(22));
             TextBox tb = new TextBox();
-            tb.SetBounds(180, y - 2, 290, 26);
+            tb.SetBounds(inputX, y - Ui.S(2), inputW, Ui.S(26));
             tb.Text = val ?? "";
             tb.BackColor = Theme.CardAlt;
             tb.ForeColor = Theme.TextPrimary;
             if (isPassword) tb.UseSystemPasswordChar = true;
-            this.Controls.Add(l);
-            this.Controls.Add(tb);
-            y += 36;
+            parent.Controls.Add(l);
+            parent.Controls.Add(tb);
+            y += Ui.S(36);
             return tb;
         }
 
@@ -670,7 +707,7 @@ namespace MSServerMonitor
         {
             base.OnHandleCreated(e);
             WindowChromeHelper.ApplyDwmChrome(this);
-            WindowChromeHelper.UpdateRoundedRegion(this, 16);
+            WindowChromeHelper.UpdateRoundedRegion(this, 14);
         }
 
         public OpenPortsDialog(LanDevice device)
@@ -682,73 +719,93 @@ namespace MSServerMonitor
 
             this.Text = "Open Ports — " + hostLabel;
             this.FormBorderStyle = FormBorderStyle.None;
-            this.Size = new Size(640, 480);
+            Ui.FitDialogToScreen(this, 660, 500);
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = Theme.Canvas;
             this.ForeColor = Theme.TextPrimary;
-            this.Font = new Font("Segoe UI", 9.5f);
+            this.Font = Ui.Reg(9.5f);
             this.DoubleBuffered = true;
+            this.KeyPreview = true;
+            this.KeyDown += delegate(object ks, KeyEventArgs ke)
+            {
+                if (ke.KeyCode == Keys.Escape) { _cancelled = true; this.Close(); }
+            };
 
-            this.Controls.Add(DialogChrome.CreateHeader(this, this.Text));
+            Panel hdr = DialogChrome.CreateHeader(this, this.Text);
+            this.Controls.Add(hdr);
             this.Paint += delegate(object s, PaintEventArgs e)
             {
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 16))
+                using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, this.Width - 1, this.Height - 1), Ui.S(14)))
                 using (Pen p = new Pen(Theme.Border, 1f))
                     e.Graphics.DrawPath(p, gp);
             };
 
+            int padX = Ui.S(18);
+            int contentW = this.Width - padX * 2;
+            int y = hdr.Height + Ui.S(10);
+
             _lblStatus = new Label
             {
+                UseMnemonic = false,
                 Text = string.Format("MAC: {0}  •  Vendor: {1}  •  {2} open common port(s) found",
                     string.IsNullOrEmpty(device.MacAddress) ? "-" : device.MacAddress,
                     string.IsNullOrEmpty(device.Vendor) ? "-" : device.Vendor,
                     device.OpenPorts != null ? device.OpenPorts.Count : 0),
                 ForeColor = Theme.TextMuted,
-                Font = new Font("Segoe UI", 8.8f),
+                Font = Ui.Reg(8.8f),
                 AutoSize = false
             };
-            _lblStatus.SetBounds(18, 52, 604, 22);
+            _lblStatus.SetBounds(padX, y, contentW, Ui.S(22));
             this.Controls.Add(_lblStatus);
+            y += Ui.S(28);
 
-            _btnCommon = new PillButton { Text = "Common (52)", CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI Semibold", 8.5f) };
-            _btnCommon.SetBounds(18, 80, 108, 30);
+            FlowLayoutPanel btnFlow = new FlowLayoutPanel
+            {
+                Location = new Point(padX, y),
+                Size = new Size(contentW, Ui.S(34)),
+                WrapContents = true,
+                AutoSize = true,
+                BackColor = Theme.Canvas
+            };
+
+            _btnCommon = new PillButton { Text = "Common (52)", Size = Ui.Sz(110, 30), CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary, Font = Ui.Semi(8.5f) };
             _btnCommon.Click += delegate { StartScan(0); };
 
-            _btnWellKnown = new PillButton { Text = "Scan 1 - 1024", CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.Cyan, Font = new Font("Segoe UI Semibold", 8.5f) };
-            _btnWellKnown.SetBounds(132, 80, 112, 30);
+            _btnWellKnown = new PillButton { Text = "Scan 1 - 1024", Size = Ui.Sz(116, 30), CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.Cyan, Font = Ui.Semi(8.5f) };
             _btnWellKnown.Click += delegate { StartScan(1); };
 
-            _btnFull = new PillButton { Text = "Scan ALL (1-65535)", CornerRadius = 14, FillColor = Theme.AccentSoft, HoverColor = Color.FromArgb(70, 32, 16), BorderColor = Color.FromArgb(124, 45, 18), ForeColor = Theme.Accent, Font = new Font("Segoe UI Semibold", 8.5f) };
-            _btnFull.SetBounds(250, 80, 150, 30);
+            _btnFull = new PillButton { Text = "Scan ALL (1-65535)", Size = Ui.Sz(152, 30), CornerRadius = 14, FillColor = Theme.AccentSoft, HoverColor = Color.FromArgb(70, 32, 16), BorderColor = Color.FromArgb(124, 45, 18), ForeColor = Theme.Accent, Font = Ui.Semi(8.5f) };
             _btnFull.Click += delegate { StartScan(2); };
 
-            _btnStop = new PillButton { Text = "Stop", CornerRadius = 14, FillColor = Theme.RedBg, HoverColor = Color.FromArgb(70, 24, 30), BorderColor = Theme.Red, ForeColor = Theme.Red, Font = new Font("Segoe UI Semibold", 8.5f), Enabled = false };
-            _btnStop.SetBounds(408, 80, 68, 30);
+            _btnStop = new PillButton { Text = "Stop", Size = Ui.Sz(68, 30), CornerRadius = 14, FillColor = Theme.RedBg, HoverColor = Color.FromArgb(70, 24, 30), BorderColor = Theme.Red, ForeColor = Theme.Red, Font = Ui.Semi(8.5f), Enabled = false };
             _btnStop.Click += delegate { _cancelled = true; };
 
-            PillButton btnCopy = new PillButton { Text = "Copy All", CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary, Font = new Font("Segoe UI Semibold", 8.5f) };
-            btnCopy.SetBounds(538, 80, 84, 30);
+            PillButton btnCopy = new PillButton { Text = "Copy All", Size = Ui.Sz(84, 30), CornerRadius = 14, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary, Font = Ui.Semi(8.5f) };
             btnCopy.Click += delegate
             {
                 StringBuilder sb = new StringBuilder();
                 foreach (DataGridViewRow r in _grid.Rows)
-                {
                     sb.AppendLine(string.Format("{0}:{1} ({2})", _device.IpAddress, r.Cells[0].Value, r.Cells[2].Value));
-                }
                 if (sb.Length > 0) try { Clipboard.SetText(sb.ToString()); } catch { }
             };
 
-            this.Controls.AddRange(new Control[] { _btnCommon, _btnWellKnown, _btnFull, _btnStop, btnCopy });
+            btnFlow.Controls.AddRange(new Control[] { _btnCommon, _btnWellKnown, _btnFull, _btnStop, btnCopy });
+            this.Controls.Add(btnFlow);
+            y += btnFlow.PreferredSize.Height + Ui.S(8);
 
             _progress = new ProgressBar();
-            _progress.SetBounds(18, 118, 604, 8);
+            _progress.SetBounds(padX, y, contentW, Ui.S(8));
             _progress.Style = ProgressBarStyle.Continuous;
             _progress.Maximum = 100;
             this.Controls.Add(_progress);
+            y += Ui.S(16);
+
+            int footerH = Ui.S(52);
+            int gridH = Math.Max(Ui.S(140), this.Height - y - footerH);
 
             _grid = new DataGridView();
-            _grid.SetBounds(18, 134, 604, 286);
+            _grid.SetBounds(padX, y, contentW, gridH);
             _grid.ReadOnly = true;
             _grid.AllowUserToAddRows = false;
             _grid.AllowUserToDeleteRows = false;
@@ -762,21 +819,21 @@ namespace MSServerMonitor
             _grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
             _grid.ColumnHeadersDefaultCellStyle.BackColor = Theme.CardAlt;
             _grid.ColumnHeadersDefaultCellStyle.ForeColor = Theme.TextMuted;
-            _grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 8.5f);
-            _grid.ColumnHeadersHeight = 30;
+            _grid.ColumnHeadersDefaultCellStyle.Font = Ui.Semi(8.5f);
+            _grid.ColumnHeadersHeight = Ui.S(30);
             _grid.DefaultCellStyle.BackColor = Theme.Card;
             _grid.DefaultCellStyle.ForeColor = Theme.TextPrimary;
             _grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(40, 249, 115, 22);
             _grid.DefaultCellStyle.SelectionForeColor = Color.White;
-            _grid.RowTemplate.Height = 28;
+            _grid.RowTemplate.Height = Ui.S(28);
             _grid.Columns.Add("Port", "Port");
             _grid.Columns.Add("Proto", "Protocol");
             _grid.Columns.Add("Service", "Service / Application");
             _grid.Columns.Add("Endpoint", "Address");
-            _grid.Columns["Port"].Width = 86;
-            _grid.Columns["Proto"].Width = 76;
+            _grid.Columns["Port"].Width = Ui.S(84);
+            _grid.Columns["Proto"].Width = Ui.S(74);
             _grid.Columns["Service"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-            _grid.Columns["Endpoint"].Width = 175;
+            _grid.Columns["Endpoint"].Width = Ui.S(165);
             _grid.CellDoubleClick += delegate
             {
                 if (_grid.SelectedRows.Count == 0) return;
@@ -791,17 +848,19 @@ namespace MSServerMonitor
             };
             this.Controls.Add(_grid);
 
+            int fy = _grid.Bottom + Ui.S(10);
             Label tip = new Label
             {
-                Text = "Double-click any web port to open in browser, or any other port to copy IP:Port.",
+                UseMnemonic = false,
+                Text = "Double-click web ports to open in browser, or other ports to copy IP:Port.",
                 ForeColor = Theme.TextDim,
-                Font = new Font("Segoe UI", 8.2f)
+                Font = Ui.Reg(8.2f)
             };
-            tip.SetBounds(18, 434, 460, 22);
+            tip.SetBounds(padX, fy + Ui.S(6), Math.Max(Ui.S(200), contentW - Ui.S(108)), Ui.S(22));
             this.Controls.Add(tip);
 
-            PillButton btnClose = new PillButton { Text = "Close", CornerRadius = 15, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary };
-            btnClose.SetBounds(526, 428, 96, 34);
+            PillButton btnClose = new PillButton { Text = "Close", Size = Ui.Sz(96, 34), CornerRadius = 15, FillColor = Theme.CardAlt, HoverColor = Color.FromArgb(38, 45, 60), BorderColor = Theme.Border, ForeColor = Theme.TextPrimary };
+            btnClose.Location = new Point(this.Width - padX - Ui.S(96), fy);
             btnClose.Click += delegate { _cancelled = true; this.Close(); };
             this.Controls.Add(btnClose);
 

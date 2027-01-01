@@ -160,7 +160,7 @@ namespace MSServerMonitor
         {
             base.OnHandleCreated(e);
             WindowChromeHelper.ApplyDwmChrome(this);
-            WindowChromeHelper.UpdateRoundedRegion(this, 16);
+            WindowChromeHelper.UpdateRoundedRegion(this, 14);
         }
 
         public UpdateProgressDialog(string url, string version, bool portable)
@@ -171,22 +171,23 @@ namespace MSServerMonitor
 
             this.Text = "Updating MS Server Monitor";
             this.FormBorderStyle = FormBorderStyle.None;
-            this.Size = new Size(430, 148);
+            Ui.FitDialogToScreen(this, 440, 152);
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.StartPosition = FormStartPosition.CenterParent;
             this.BackColor = Theme.Canvas;
             this.ForeColor = Theme.TextPrimary;
-            this.Font = new Font("Segoe UI", 9.5f);
+            this.Font = Ui.Reg(9.5f);
             this.Controls.Add(DialogChrome.CreateHeader(this, "Updating MS Server Monitor"));
 
             _lbl = new Label();
+            _lbl.UseMnemonic = false;
             _lbl.Text = string.Format("Downloading v{0}...", _ver);
-            _lbl.SetBounds(18, 56, 390, 22);
+            _lbl.SetBounds(Ui.S(18), Ui.S(56), this.Width - Ui.S(36), Ui.S(22));
             _lbl.ForeColor = Theme.TextPrimary;
 
             _pb = new ProgressBar();
-            _pb.SetBounds(18, 88, 390, 22);
+            _pb.SetBounds(Ui.S(18), Ui.S(88), this.Width - Ui.S(36), Ui.S(22));
             _pb.Minimum = 0;
             _pb.Maximum = 100;
 

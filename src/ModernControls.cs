@@ -4,9 +4,122 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace MSServerMonitor
 {
+    public static class Ui
+    {
+        private static float _scale = -1f;
+        private static bool? _hasSemibold;
+        private static int _winBuild = -1;
+
+        public static float Scale
+        {
+            get
+            {
+                if (_scale <= 0f)
+                {
+                    try
+                    {
+                        using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+                            _scale = Math.Max(1.0f, Math.Min(2.5f, g.DpiX / 96f));
+                    }
+                    catch { _scale = 1.0f; }
+                }
+                return _scale;
+            }
+        }
+
+        public static int WindowsBuild
+        {
+            get
+            {
+                if (_winBuild < 0)
+                {
+                    try
+                    {
+                        using (RegistryKey rk = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                        {
+                            if (rk != null)
+                            {
+                                int b;
+                                if (int.TryParse(Convert.ToString(rk.GetValue("CurrentBuildNumber", "0")), out b))
+                                    _winBuild = b;
+                            }
+                        }
+                    }
+                    catch { }
+                    if (_winBuild < 0) _winBuild = Environment.OSVersion.Version.Build;
+                }
+                return _winBuild;
+            }
+        }
+
+        public static bool IsWindows11 { get { return WindowsBuild >= 22000; } }
+
+        public static int S(int px) { return (int)Math.Round(px * Scale); }
+        public static float Sf(float px) { return px * Scale; }
+        public static Size Sz(int w, int h) { return new Size(S(w), S(h)); }
+        public static Padding Pad(int l, int t, int r, int b) { return new Padding(S(l), S(t), S(r), S(b)); }
+
+        private static bool HasSemibold
+        {
+            get
+            {
+                if (!_hasSemibold.HasValue)
+                {
+                    try
+                    {
+                        using (Font f = new Font("Segoe UI Semibold", 9f))
+                            _hasSemibold = string.Equals(f.Name, "Segoe UI Semibold", StringComparison.OrdinalIgnoreCase);
+                    }
+                    catch { _hasSemibold = false; }
+                }
+                return _hasSemibold.Value;
+            }
+        }
+
+        public static Font Reg(float pt) { return new Font("Segoe UI", pt, FontStyle.Regular); }
+        public static Font Bold(float pt) { return new Font("Segoe UI", pt, FontStyle.Bold); }
+        public static Font Semi(float pt)
+        {
+            return HasSemibold
+                ? new Font("Segoe UI Semibold", pt, FontStyle.Regular)
+                : new Font("Segoe UI", pt, FontStyle.Bold);
+        }
+
+        public static void FitWindowToScreen(Form f, int logicalW, int logicalH, int minLogicalW, int minLogicalH)
+        {
+            f.AutoScaleMode = AutoScaleMode.None;
+            Screen scr = Screen.FromPoint(Cursor.Position);
+            if (scr == null) scr = Screen.PrimaryScreen;
+            Rectangle wa = scr.WorkingArea;
+
+            int minW = Math.Min(S(minLogicalW), Math.Max(360, wa.Width - S(24)));
+            int minH = Math.Min(S(minLogicalH), Math.Max(300, wa.Height - S(24)));
+            int w = Math.Max(minW, Math.Min(S(logicalW), (int)(wa.Width * 0.94)));
+            int h = Math.Max(minH, Math.Min(S(logicalH), (int)(wa.Height * 0.92)));
+
+            f.MinimumSize = new Size(minW, minH);
+            f.Size = new Size(w, h);
+            f.Location = new Point(wa.Left + Math.Max(0, (wa.Width - w) / 2),
+                                   wa.Top + Math.Max(0, (wa.Height - h) / 2));
+        }
+
+        public static void FitDialogToScreen(Form f, int logicalW, int logicalH)
+        {
+            f.AutoScaleMode = AutoScaleMode.None;
+            Screen scr = Screen.FromPoint(Cursor.Position);
+            if (scr == null) scr = Screen.PrimaryScreen;
+            Rectangle wa = scr.WorkingArea;
+
+            int w = Math.Min(S(logicalW), Math.Max(S(320), wa.Width - S(24)));
+            int h = Math.Min(S(logicalH), Math.Max(S(240), wa.Height - S(24)));
+            f.Size = new Size(w, h);
+        }
+    }
+
     public static class Theme
     {
         public static readonly Color Canvas = Color.FromArgb(10, 12, 16);       // Deep iOS Obsidian
@@ -61,6 +174,15 @@ namespace MSServerMonitor
         [DllImport("dwmapi.dll")]
         private static extern int DwmExtendFrameIntoClientArea(IntPtr hWnd, ref MARGINS pMarInset);
 
+        [DllImport("user32.dll")]
+        private static extern bool IsZoomed(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
         [StructLayout(LayoutKind.Sequential)]
         private struct MARGINS
         {
@@ -68,6 +190,30 @@ namespace MSServerMonitor
             public int cxRightWidth;
             public int cyTopHeight;
             public int cyBottomHeight;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NCCALCSIZE_PARAMS
+        {
+            public RECT rgrc0;
+            public RECT rgrc1;
+            public RECT rgrc2;
+            public IntPtr lppos;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public int dwFlags;
         }
 
         public static void DragMove(Form f)
@@ -80,8 +226,23 @@ namespace MSServerMonitor
         {
             try
             {
-                int pref = 2; // DWMWCP_ROUND on Windows 11
+                int dark = 1; // DWMWA_USE_IMMERSIVE_DARK_MODE
+                DwmSetWindowAttribute(f.Handle, 20, ref dark, sizeof(int));
+            }
+            catch { }
+
+            try
+            {
+                int pref = 2; // DWMWA_WINDOW_CORNER_PREFERENCE -> DWMWCP_ROUND on Windows 11
                 DwmSetWindowAttribute(f.Handle, 33, ref pref, sizeof(int));
+            }
+            catch { }
+
+            try
+            {
+                // DWMWA_BORDER_COLOR (BGR: 0x003A2D26 = RGB(38, 45, 58))
+                int borderCol = (Theme.Border.B << 16) | (Theme.Border.G << 8) | Theme.Border.R;
+                DwmSetWindowAttribute(f.Handle, 34, ref borderCol, sizeof(int));
             }
             catch { }
 
@@ -93,15 +254,20 @@ namespace MSServerMonitor
             catch { }
         }
 
-        public static void UpdateRoundedRegion(Form f, int radius)
+        public static void UpdateRoundedRegion(Form f, int logicalRadius)
         {
-            if (f.WindowState == FormWindowState.Maximized)
+            if (Ui.IsWindows11 || f.WindowState == FormWindowState.Maximized)
             {
-                f.Region = null;
+                if (f.Region != null)
+                {
+                    Region old = f.Region;
+                    f.Region = null;
+                    old.Dispose();
+                }
                 return;
             }
             if (f.Width <= 0 || f.Height <= 0) return;
-            using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, f.Width, f.Height), radius))
+            using (GraphicsPath gp = Theme.RoundedPath(new Rectangle(0, 0, f.Width, f.Height), Ui.S(logicalRadius)))
             {
                 Region old = f.Region;
                 f.Region = new Region(gp);
@@ -109,24 +275,87 @@ namespace MSServerMonitor
             }
         }
 
-        public static bool HandleResizeHitTest(Form f, ref Message m, int grip)
+        public static bool HandleNcCalcSize(Form f, ref Message m)
         {
-            if (m.Msg != 0x84 || f.WindowState == FormWindowState.Maximized) return false;
-            Point pt = f.PointToClient(new Point(m.LParam.ToInt32()));
-            bool left = pt.X <= grip;
-            bool right = pt.X >= f.Width - grip;
-            bool top = pt.Y <= grip;
-            bool bottom = pt.Y >= f.Height - grip;
-
-            if (top && left) { m.Result = (IntPtr)13; return true; }
-            if (top && right) { m.Result = (IntPtr)14; return true; }
-            if (bottom && left) { m.Result = (IntPtr)16; return true; }
-            if (bottom && right) { m.Result = (IntPtr)17; return true; }
-            if (left) { m.Result = (IntPtr)10; return true; }
-            if (right) { m.Result = (IntPtr)11; return true; }
-            if (top) { m.Result = (IntPtr)12; return true; }
-            if (bottom) { m.Result = (IntPtr)15; return true; }
+            if (m.Msg != 0x0083) return false;
+            if (m.WParam != IntPtr.Zero)
+            {
+                if (IsZoomed(f.Handle))
+                {
+                    NCCALCSIZE_PARAMS ncp = (NCCALCSIZE_PARAMS)Marshal.PtrToStructure(m.LParam, typeof(NCCALCSIZE_PARAMS));
+                    IntPtr hMon = MonitorFromWindow(f.Handle, 2); // MONITOR_DEFAULTTONEAREST
+                    MONITORINFO mi = new MONITORINFO();
+                    mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+                    if (hMon != IntPtr.Zero && GetMonitorInfo(hMon, ref mi))
+                    {
+                        ncp.rgrc0 = mi.rcWork;
+                        Marshal.StructureToPtr(ncp, m.LParam, false);
+                    }
+                }
+                m.Result = IntPtr.Zero;
+                return true;
+            }
             return false;
+        }
+
+        public static bool HandleResizeHitTest(Form f, ref Message m, int logicalGrip, int captionHeightPx)
+        {
+            if (m.Msg != 0x84) return false;
+            int lp = m.LParam.ToInt32();
+            int sx = (short)(lp & 0xFFFF);
+            int sy = (short)((lp >> 16) & 0xFFFF);
+            Point pt = f.PointToClient(new Point(sx, sy));
+
+            if (f.WindowState != FormWindowState.Maximized)
+            {
+                int grip = Ui.S(logicalGrip);
+                bool left = pt.X <= grip;
+                bool right = pt.X >= f.Width - grip;
+                bool top = pt.Y <= grip;
+                bool bottom = pt.Y >= f.Height - grip;
+
+                if (top && left) { m.Result = (IntPtr)13; return true; }
+                if (top && right) { m.Result = (IntPtr)14; return true; }
+                if (bottom && left) { m.Result = (IntPtr)16; return true; }
+                if (bottom && right) { m.Result = (IntPtr)17; return true; }
+                if (left) { m.Result = (IntPtr)10; return true; }
+                if (right) { m.Result = (IntPtr)11; return true; }
+                if (top) { m.Result = (IntPtr)12; return true; }
+                if (bottom) { m.Result = (IntPtr)15; return true; }
+            }
+
+            if (captionHeightPx > 0 && pt.Y >= 0 && pt.Y <= captionHeightPx)
+            {
+                m.Result = (IntPtr)2; // HTCAPTION: native Windows drag, Aero Snap, dblclick max, system menu
+                return true;
+            }
+            return false;
+        }
+    }
+
+    public class CaptionPanel : Panel
+    {
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x84)
+            {
+                m.Result = (IntPtr)(-1); // HTTRANSPARENT -> parent Form handles HTCAPTION / HTTOP
+                return;
+            }
+            base.WndProc(ref m);
+        }
+    }
+
+    public class CaptionFlowPanel : FlowLayoutPanel
+    {
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x84)
+            {
+                m.Result = (IntPtr)(-1); // Empty bar around win buttons forwards to parent Form
+                return;
+            }
+            base.WndProc(ref m);
         }
     }
 
@@ -146,9 +375,9 @@ namespace MSServerMonitor
             BorderColor = Theme.Border;
             ForeColor = Theme.TextPrimary;
             CornerRadius = 12;
-            Font = new Font("Segoe UI Semibold", 8.8f);
+            Font = Ui.Semi(8.8f);
             Cursor = Cursors.Hand;
-            Size = new Size(100, 32);
+            Size = Ui.Sz(100, 32);
             this.DoubleBuffered = true;
             this.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
@@ -184,7 +413,7 @@ namespace MSServerMonitor
 
             Color bg = !this.Enabled ? Theme.Card : (_pressed ? ControlPaint.Dark(FillColor, 0.08f) : (_hover ? HoverColor : FillColor));
             Color fg = !this.Enabled ? Theme.TextDim : this.ForeColor;
-            int rad = Math.Min(CornerRadius, r.Height / 2);
+            int rad = Math.Min(Ui.S(CornerRadius), r.Height / 2);
 
             using (GraphicsPath gp = Theme.RoundedPath(r, rad))
             using (SolidBrush br = new SolidBrush(bg))
@@ -199,6 +428,8 @@ namespace MSServerMonitor
                 StringFormat sf = new StringFormat();
                 sf.Alignment = StringAlignment.Center;
                 sf.LineAlignment = StringAlignment.Center;
+                sf.Trimming = StringTrimming.EllipsisCharacter;
+                sf.FormatFlags = StringFormatFlags.NoWrap;
                 g.DrawString(this.Text, this.Font, tb, r, sf);
             }
         }
@@ -239,7 +470,7 @@ namespace MSServerMonitor
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle r = new Rectangle(0, 0, this.Width - 1, this.Height - 1);
             if (r.Width <= 4 || r.Height <= 4) return;
-            using (GraphicsPath gp = Theme.RoundedPath(r, CornerRadius))
+            using (GraphicsPath gp = Theme.RoundedPath(r, Ui.S(CornerRadius)))
             using (SolidBrush fill = new SolidBrush(FillColor))
             using (Pen pen = new Pen(BorderColor, 1f))
             {
@@ -272,8 +503,8 @@ namespace MSServerMonitor
             BadgeBg = Theme.GreenBg;
             Glyph = "■";
             CornerRadius = 16;
-            this.Height = 128;
-            this.Margin = new Padding(0, 0, 12, 0);
+            this.Height = Ui.S(128);
+            this.Margin = Ui.Pad(0, 0, 12, 0);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -283,15 +514,17 @@ namespace MSServerMonitor
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
 
-            Rectangle iconBox = new Rectangle(16, 14, 26, 26);
-            using (GraphicsPath gp = Theme.RoundedPath(iconBox, 9))
+            int padX = Ui.S(14);
+            int iconSz = Ui.S(26);
+            Rectangle iconBox = new Rectangle(padX, Ui.S(13), iconSz, iconSz);
+            using (GraphicsPath gp = Theme.RoundedPath(iconBox, Ui.S(8)))
             using (SolidBrush br = new SolidBrush(Theme.CardAlt))
             using (Pen p = new Pen(Theme.Border, 1f))
             {
                 g.FillPath(br, gp);
                 g.DrawPath(p, gp);
             }
-            using (Font gf = new Font("Segoe UI", 9.5f))
+            using (Font gf = Ui.Reg(9f))
             using (SolidBrush gbr = new SolidBrush(Theme.TextMuted))
             {
                 StringFormat sf = new StringFormat();
@@ -300,58 +533,67 @@ namespace MSServerMonitor
                 g.DrawString(Glyph, gf, gbr, iconBox, sf);
             }
 
-            using (Font tf = new Font("Segoe UI", 9.2f))
+            using (Font tf = Ui.Reg(9f))
             using (SolidBrush tbr = new SolidBrush(Theme.TextMuted))
             {
-                g.DrawString(TitleText, tf, tbr, 50, 18);
+                StringFormat tsf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+                RectangleF titleRect = new RectangleF(iconBox.Right + Ui.S(8), iconBox.Top, Math.Max(40, this.Width - iconBox.Right - padX - Ui.S(8)), iconBox.Height);
+                g.DrawString(TitleText, tf, tbr, titleRect, tsf);
             }
 
-            using (Font vf = new Font("Segoe UI Semibold", 22f))
+            int divY = this.Height - Ui.S(36);
+            float valY = iconBox.Bottom + Math.Max(Ui.S(4), (divY - iconBox.Bottom - Ui.S(34)) / 2f);
+            using (Font vf = Ui.Semi(20f))
             using (SolidBrush vbr = new SolidBrush(Theme.TextPrimary))
             {
-                SizeF sz = g.MeasureString(ValueText, vf);
-                g.DrawString(ValueText, vf, vbr, 15, 44);
+                SizeF sz = g.MeasureString(ValueText ?? "", vf);
+                g.DrawString(ValueText ?? "", vf, vbr, padX - Ui.S(1), valY);
                 if (!string.IsNullOrEmpty(UnitText))
                 {
-                    using (Font uf = new Font("Segoe UI", 9.5f))
+                    using (Font uf = Ui.Reg(9f))
                     using (SolidBrush ubr = new SolidBrush(Theme.TextMuted))
                     {
-                        g.DrawString(UnitText, uf, ubr, 16 + sz.Width - 2, 58);
+                        float ux = padX + sz.Width - Ui.S(2);
+                        float uy = valY + sz.Height - Ui.S(22);
+                        if (ux + Ui.S(30) < this.Width)
+                            g.DrawString(UnitText, uf, ubr, ux, uy);
                     }
                 }
             }
 
-            int divY = this.Height - 36;
             using (Pen dp = new Pen(Theme.Border, 1f))
             {
-                g.DrawLine(dp, 16, divY, this.Width - 16, divY);
+                g.DrawLine(dp, padX, divY, this.Width - padX, divY);
             }
 
-            using (Font ff = new Font("Segoe UI", 8.5f))
-            using (SolidBrush fbr = new SolidBrush(Theme.TextMuted))
-            {
-                g.DrawString(FooterLeft, ff, fbr, 16, divY + 10);
-            }
-
+            int badgeW = 0;
             if (!string.IsNullOrEmpty(BadgeText))
             {
-                using (Font bf = new Font("Segoe UI Semibold", 8.2f))
+                using (Font bf = Ui.Semi(8f))
                 {
                     SizeF bsz = g.MeasureString(BadgeText, bf);
-                    int bw = (int)bsz.Width + 16;
-                    int bh = 21;
-                    Rectangle brRect = new Rectangle(this.Width - bw - 14, divY + 7, bw, bh);
-                    using (GraphicsPath bgp = Theme.RoundedPath(brRect, 10))
+                    badgeW = (int)bsz.Width + Ui.S(16);
+                    int bh = Math.Max(Ui.S(20), (int)bsz.Height + Ui.S(4));
+                    int by = divY + Math.Max(Ui.S(5), (Ui.S(36) - bh) / 2);
+                    Rectangle brRect = new Rectangle(this.Width - badgeW - padX, by, badgeW, bh);
+                    using (GraphicsPath bgp = Theme.RoundedPath(brRect, bh / 2))
                     using (SolidBrush bbg = new SolidBrush(BadgeBg))
                     using (SolidBrush bfg = new SolidBrush(BadgeColor))
                     {
                         g.FillPath(bbg, bgp);
-                        StringFormat bsf = new StringFormat();
-                        bsf.Alignment = StringAlignment.Center;
-                        bsf.LineAlignment = StringAlignment.Center;
+                        StringFormat bsf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
                         g.DrawString(BadgeText, bf, bfg, brRect, bsf);
                     }
                 }
+            }
+
+            using (Font ff = Ui.Reg(8.3f))
+            using (SolidBrush fbr = new SolidBrush(Theme.TextMuted))
+            {
+                float availFootW = Math.Max(30, this.Width - padX * 2 - (badgeW > 0 ? badgeW + Ui.S(8) : 0));
+                StringFormat fsf = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+                RectangleF footRect = new RectangleF(padX, divY + Ui.S(2), availFootW, Ui.S(32));
+                g.DrawString(FooterLeft ?? "", ff, fbr, footRect, fsf);
             }
         }
     }
@@ -369,7 +611,7 @@ namespace MSServerMonitor
             Percent = 0;
             ValueLabel = "0%";
             Segments = 36;
-            this.Height = 42;
+            this.Height = Ui.S(42);
             this.DoubleBuffered = true;
             this.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
@@ -383,26 +625,27 @@ namespace MSServerMonitor
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             g.Clear(this.Parent != null ? this.Parent.BackColor : Theme.Card);
 
-            using (Font lf = new Font("Segoe UI", 8.8f))
+            int textH = Ui.S(18);
+            using (Font lf = Ui.Reg(8.6f))
             using (SolidBrush lbr = new SolidBrush(Theme.TextMuted))
             {
-                g.DrawString(LabelText, lf, lbr, 0, 1);
+                textH = Math.Max(textH, (int)Math.Ceiling(g.MeasureString("Ag", lf).Height));
+                g.DrawString(LabelText, lf, lbr, 0, 0);
             }
 
             Color valColor = Percent >= 85 ? Theme.Red : (Percent >= 70 ? Theme.Amber : Theme.Accent);
-            using (Font vf = new Font("Segoe UI Semibold", 8.8f))
+            using (Font vf = Ui.Semi(8.6f))
             using (SolidBrush vbr = new SolidBrush(valColor))
             {
-                StringFormat sf = new StringFormat();
-                sf.Alignment = StringAlignment.Far;
-                g.DrawString(ValueLabel, vf, vbr, new RectangleF(0, 1, this.Width, 18), sf);
+                StringFormat sf = new StringFormat { Alignment = StringAlignment.Far };
+                g.DrawString(ValueLabel, vf, vbr, new RectangleF(0, 0, this.Width, textH + 2), sf);
             }
 
-            int top = 20;
-            int barH = 16;
-            int gap = 3;
+            int top = textH + Ui.S(3);
+            int barH = Math.Max(Ui.S(12), this.Height - top - Ui.S(4));
+            int gap = Math.Max(2, Ui.S(3));
             int count = Math.Max(10, Segments);
-            int segW = Math.Max(3, (this.Width - (count - 1) * gap) / count);
+            int segW = Math.Max(2, (this.Width - (count - 1) * gap) / count);
             int activeCount = (int)Math.Round((Math.Max(0, Math.Min(100, Percent)) / 100.0) * count);
 
             using (SolidBrush onBr = new SolidBrush(valColor))
@@ -445,8 +688,8 @@ namespace MSServerMonitor
         private void OnChartMouseMove(object sender, MouseEventArgs e)
         {
             if (_samples.Count == 0) return;
-            int left = 46;
-            int right = this.Width - 18;
+            int left = Ui.S(46);
+            int right = this.Width - Ui.S(16);
             if (e.X < left || e.X > right)
             {
                 if (_hoverIndex != -1) { _hoverIndex = -1; this.Invalidate(); }
@@ -466,20 +709,21 @@ namespace MSServerMonitor
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             g.Clear(Theme.Card);
 
-            int left = 46;
-            int top = 30;
-            int right = this.Width - 18;
-            int bottom = this.Height - 28;
+            int left = Ui.S(46);
+            int top = Ui.S(30);
+            int right = this.Width - Ui.S(16);
+            int bottom = this.Height - Ui.S(26);
             int plotW = Math.Max(40, right - left);
             int plotH = Math.Max(40, bottom - top);
 
-            DrawLegendItem(g, left, 4, Theme.Accent, "CPU %");
-            DrawLegendItem(g, left + 78, 4, Theme.Cyan, "Memory %");
-            DrawLegendItem(g, left + 172, 4, Theme.Violet, "Disk I/O %");
-            DrawLegendItem(g, left + 250, 4, Theme.Green, "Latency (ms/2)");
+            int lx = left;
+            lx = DrawLegendItem(g, lx, Ui.S(4), Theme.Accent, "CPU %");
+            lx = DrawLegendItem(g, lx, Ui.S(4), Theme.Cyan, "Memory %");
+            lx = DrawLegendItem(g, lx, Ui.S(4), Theme.Violet, "Disk I/O %");
+            DrawLegendItem(g, lx, Ui.S(4), Theme.Green, "Ping (ms/2)");
 
             using (Pen gridPen = new Pen(Color.FromArgb(30, 36, 46), 1f))
-            using (Font axFont = new Font("Segoe UI", 7.8f))
+            using (Font axFont = Ui.Reg(7.8f))
             using (SolidBrush axBr = new SolidBrush(Theme.TextDim))
             {
                 gridPen.DashStyle = DashStyle.Dash;
@@ -487,16 +731,16 @@ namespace MSServerMonitor
                 {
                     int y = bottom - (int)((pct / 100.0) * plotH);
                     g.DrawLine(gridPen, left, y, right, y);
-                    g.DrawString(pct + "%", axFont, axBr, 4, y - 7);
+                    g.DrawString(pct + "%", axFont, axBr, Ui.S(2), y - Ui.S(7));
                 }
             }
 
             if (_samples.Count == 0)
             {
-                using (Font ef = new Font("Segoe UI", 9.5f))
+                using (Font ef = Ui.Reg(9.2f))
                 using (SolidBrush eb = new SolidBrush(Theme.TextMuted))
                 {
-                    g.DrawString("Collecting live telemetry samples...", ef, eb, left + 20, top + plotH / 2 - 10);
+                    g.DrawString("Collecting live telemetry samples...", ef, eb, left + Ui.S(18), top + plotH / 2 - Ui.S(10));
                 }
                 return;
             }
@@ -517,16 +761,17 @@ namespace MSServerMonitor
                 ptsLat[i] = new PointF(x, YForPct(Math.Min(100.0, s.LatencyMs / 2.0), top, plotH));
             }
 
-            using (Font tf = new Font("Segoe UI", 7.8f))
+            using (Font tf = Ui.Reg(7.8f))
             using (SolidBrush tb = new SolidBrush(Theme.TextDim))
             {
                 int labelCount = Math.Min(6, n);
+                int tw = Ui.S(48);
                 for (int k = 0; k < labelCount; k++)
                 {
                     int idx = labelCount == 1 ? 0 : (int)Math.Round(k * (n - 1) / (double)(labelCount - 1));
                     string tstr = _samples[idx].Time.ToString("HH:mm:ss");
                     float x = ptsCpu[idx].X;
-                    g.DrawString(tstr, tf, tb, Math.Max(left, Math.Min(right - 46, x - 20)), bottom + 6);
+                    g.DrawString(tstr, tf, tb, Math.Max(left, Math.Min(right - tw, x - tw / 2f)), bottom + Ui.S(5));
                 }
             }
 
@@ -567,14 +812,16 @@ namespace MSServerMonitor
                 DrawDot(g, ptsDisk[_hoverIndex], Theme.Violet);
                 DrawDot(g, ptsLat[_hoverIndex], Theme.Green);
 
-                int tipW = 198;
-                int tipH = 106;
-                int tx = (int)hx + 14;
-                if (tx + tipW > right) tx = (int)hx - tipW - 14;
-                int ty = top + 6;
+                int tipW = Ui.S(198);
+                int rowStep = Ui.S(18);
+                int tipH = Ui.S(34) + rowStep * 4;
+                int tx = (int)hx + Ui.S(14);
+                if (tx + tipW > right) tx = (int)hx - tipW - Ui.S(14);
+                if (tx < left) tx = left + Ui.S(4);
+                int ty = top + Ui.S(6);
 
                 Rectangle tipRect = new Rectangle(tx, ty, tipW, tipH);
-                using (GraphicsPath tgp = Theme.RoundedPath(tipRect, 12))
+                using (GraphicsPath tgp = Theme.RoundedPath(tipRect, Ui.S(12)))
                 using (SolidBrush tbg = new SolidBrush(Color.FromArgb(244, 22, 26, 35)))
                 using (Pen tpen = new Pen(Color.FromArgb(55, 65, 81), 1f))
                 {
@@ -582,16 +829,18 @@ namespace MSServerMonitor
                     g.DrawPath(tpen, tgp);
                 }
 
-                using (Font hdrF = new Font("Segoe UI Semibold", 8.2f))
-                using (Font rowF = new Font("Segoe UI", 8.2f))
+                using (Font hdrF = Ui.Semi(8.2f))
+                using (Font rowF = Ui.Reg(8.2f))
                 using (SolidBrush hdrBr = new SolidBrush(Theme.TextPrimary))
                 using (SolidBrush mutBr = new SolidBrush(Theme.TextMuted))
                 {
-                    g.DrawString(hs.Time.ToString("MMM dd, HH:mm:ss"), hdrF, hdrBr, tx + 11, ty + 9);
-                    DrawTipRow(g, tx + 11, ty + 29, tipW - 22, Theme.Accent, "CPU Load", string.Format("{0:F0}%", hs.CpuPercent), rowF, mutBr, hdrBr);
-                    DrawTipRow(g, tx + 11, ty + 47, tipW - 22, Theme.Cyan, "Memory", string.Format("{0:F0}%", hs.RamPercent), rowF, mutBr, hdrBr);
-                    DrawTipRow(g, tx + 11, ty + 65, tipW - 22, Theme.Violet, "Disk I/O", string.Format("{0:F0}%", hs.DiskPercent), rowF, mutBr, hdrBr);
-                    DrawTipRow(g, tx + 11, ty + 83, tipW - 22, Theme.Green, "Net Ping", string.Format("{0:F0} ms", hs.LatencyMs), rowF, mutBr, hdrBr);
+                    int pad = Ui.S(11);
+                    int ry = ty + Ui.S(29);
+                    g.DrawString(hs.Time.ToString("MMM dd, HH:mm:ss"), hdrF, hdrBr, tx + pad, ty + Ui.S(8));
+                    DrawTipRow(g, tx + pad, ry, tipW - pad * 2, Theme.Accent, "CPU Load", string.Format("{0:F0}%", hs.CpuPercent), rowF, mutBr, hdrBr);
+                    DrawTipRow(g, tx + pad, ry + rowStep, tipW - pad * 2, Theme.Cyan, "Memory", string.Format("{0:F0}%", hs.RamPercent), rowF, mutBr, hdrBr);
+                    DrawTipRow(g, tx + pad, ry + rowStep * 2, tipW - pad * 2, Theme.Violet, "Disk I/O", string.Format("{0:F0}%", hs.DiskPercent), rowF, mutBr, hdrBr);
+                    DrawTipRow(g, tx + pad, ry + rowStep * 3, tipW - pad * 2, Theme.Green, "Net Ping", string.Format("{0:F0} ms", hs.LatencyMs), rowF, mutBr, hdrBr);
                 }
             }
         }
@@ -614,33 +863,37 @@ namespace MSServerMonitor
 
         private void DrawDot(Graphics g, PointF pt, Color col)
         {
+            int r = Ui.S(4);
             using (SolidBrush b = new SolidBrush(col))
             using (Pen ring = new Pen(Theme.Card, 1.5f))
             {
-                g.FillEllipse(b, pt.X - 4, pt.Y - 4, 8, 8);
-                g.DrawEllipse(ring, pt.X - 4, pt.Y - 4, 8, 8);
+                g.FillEllipse(b, pt.X - r, pt.Y - r, r * 2, r * 2);
+                g.DrawEllipse(ring, pt.X - r, pt.Y - r, r * 2, r * 2);
             }
         }
 
-        private void DrawLegendItem(Graphics g, int x, int y, Color c, string text)
+        private int DrawLegendItem(Graphics g, int x, int y, Color c, string text)
         {
+            int dot = Ui.S(7);
             using (SolidBrush cb = new SolidBrush(c))
-            using (Font f = new Font("Segoe UI", 8.2f))
+            using (Font f = Ui.Reg(8.1f))
             using (SolidBrush tb = new SolidBrush(Theme.TextMuted))
             {
-                g.FillEllipse(cb, x, y + 4, 7, 7);
-                g.DrawString(text, f, tb, x + 11, y);
+                SizeF sz = g.MeasureString(text, f);
+                g.FillEllipse(cb, x, y + (sz.Height - dot) / 2f, dot, dot);
+                g.DrawString(text, f, tb, x + dot + Ui.S(4), y);
+                return x + dot + (int)sz.Width + Ui.S(16);
             }
         }
 
         private void DrawTipRow(Graphics g, int x, int y, int w, Color dot, string name, string val, Font f, Brush mutBr, Brush valBr)
         {
+            int d = Ui.S(6);
             using (SolidBrush db = new SolidBrush(dot))
-                g.FillEllipse(db, x, y + 4, 6, 6);
-            g.DrawString(name, f, mutBr, x + 12, y);
-            StringFormat sf = new StringFormat();
-            sf.Alignment = StringAlignment.Far;
-            g.DrawString(val, f, valBr, new RectangleF(x, y, w, 16), sf);
+                g.FillEllipse(db, x, y + Ui.S(4), d, d);
+            g.DrawString(name, f, mutBr, x + Ui.S(11), y);
+            StringFormat sf = new StringFormat { Alignment = StringAlignment.Far };
+            g.DrawString(val, f, valBr, new RectangleF(x, y, w, Ui.S(16)), sf);
         }
     }
 
@@ -653,7 +906,7 @@ namespace MSServerMonitor
 
         public NavButton()
         {
-            this.Height = 36;
+            this.Height = Ui.S(36);
             this.Cursor = Cursors.Hand;
             this.DoubleBuffered = true;
             this.SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
@@ -669,11 +922,11 @@ namespace MSServerMonitor
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
             g.Clear(Theme.Sidebar);
 
-            Rectangle r = new Rectangle(10, 2, this.Width - 20, this.Height - 4);
+            Rectangle r = new Rectangle(Ui.S(10), Ui.S(2), this.Width - Ui.S(20), this.Height - Ui.S(4));
             if (IsActive || _hover)
             {
                 Color bg = IsActive ? Theme.CardAlt : Color.FromArgb(20, 24, 32);
-                using (GraphicsPath gp = Theme.RoundedPath(r, 11))
+                using (GraphicsPath gp = Theme.RoundedPath(r, Ui.S(11)))
                 using (SolidBrush br = new SolidBrush(bg))
                 {
                     g.FillPath(br, gp);
@@ -688,31 +941,35 @@ namespace MSServerMonitor
             Color fg = IsActive ? Theme.TextPrimary : Theme.TextMuted;
             Color iconCol = IsActive ? Theme.Accent : Theme.TextMuted;
 
-            using (Font gf = new Font("Segoe UI", 9.5f))
+            StringFormat vCenter = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter };
+            using (Font gf = Ui.Reg(9.2f))
             using (SolidBrush gbr = new SolidBrush(iconCol))
             {
-                g.DrawString(Glyph ?? "•", gf, gbr, 20, 9);
+                StringFormat gsf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                g.DrawString(Glyph ?? "•", gf, gbr, new RectangleF(Ui.S(16), 0, Ui.S(20), this.Height), gsf);
             }
 
-            using (Font tf = new Font(IsActive ? "Segoe UI Semibold" : "Segoe UI", 9.2f))
+            int badgeReserve = BadgeCount > 0 ? Ui.S(38) : Ui.S(14);
+            using (Font tf = IsActive ? Ui.Semi(9f) : Ui.Reg(9f))
             using (SolidBrush tbr = new SolidBrush(fg))
             {
-                g.DrawString(this.Text, tf, tbr, 42, 9);
+                RectangleF textRect = new RectangleF(Ui.S(40), 0, Math.Max(40, this.Width - Ui.S(40) - badgeReserve), this.Height);
+                g.DrawString(this.Text, tf, tbr, textRect, vCenter);
             }
 
             if (BadgeCount > 0)
             {
                 string btxt = BadgeCount.ToString();
-                Rectangle brRect = new Rectangle(this.Width - 38, 9, 20, 18);
-                using (GraphicsPath bgp = Theme.RoundedPath(brRect, 9))
+                int bw = Math.Max(Ui.S(20), Ui.S(12) + btxt.Length * Ui.S(6));
+                int bh = Ui.S(18);
+                Rectangle brRect = new Rectangle(this.Width - bw - Ui.S(16), (this.Height - bh) / 2, bw, bh);
+                using (GraphicsPath bgp = Theme.RoundedPath(brRect, bh / 2))
                 using (SolidBrush bbg = new SolidBrush(Theme.RedBg))
                 using (SolidBrush bfg = new SolidBrush(Theme.Red))
-                using (Font bf = new Font("Segoe UI", 7.8f, FontStyle.Bold))
+                using (Font bf = Ui.Bold(7.6f))
                 {
                     g.FillPath(bbg, bgp);
-                    StringFormat sf = new StringFormat();
-                    sf.Alignment = StringAlignment.Center;
-                    sf.LineAlignment = StringAlignment.Center;
+                    StringFormat sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
                     g.DrawString(btxt, bf, bfg, brRect, sf);
                 }
             }
