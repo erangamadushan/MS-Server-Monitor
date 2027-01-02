@@ -34,3 +34,17 @@ Standalone, zero-dependency Windows Server & Workstation monitoring software (`M
 
 ## Rebuild (`%~dp0`)
 Run `build.bat` on any Windows machine with .NET Framework 4.x.
+
+## Security and maintenance (v2.9.5)
+
+- HTTP probes validate TLS certificates. Router APIs use HTTPS by default. Enable the legacy HTTP option in the router editor only when required by the device. Router portal links are configured separately.
+- LAN discovery uses an explicit IPv4 CIDR or the matching local interface subnet mask. If no matching interface is found, it defaults to /24. Scans are limited to 65,536 usable addresses.
+- Acronis agent matching uses the local hostname, including its short name when the API returns a fully qualified name.
+- Update downloads require the matching entry in the release's SHA256SUMS.txt. The checksums detect corruption or mismatched assets. They do not replace a trusted code-signing certificate.
+- Uninstall checks the registered install location and removes only the installed executable and icon. Portable copies cannot invoke the registered uninstall flow.
+- Diagnostics are written to diagnostics.log beside config.json. Exception types and locations are recorded without exception messages to avoid logging credentials.
+- Configuration writes use a temporary file and replacement. An unreadable configuration is backed up before defaults are saved.
+
+## Tests
+
+On Windows, run tests\run-tests.bat. The Windows build workflow runs the same tests on pushes and pull requests. Run build.bat to produce both executables and SHA256SUMS.txt in dist.

@@ -62,7 +62,7 @@ namespace MSServerMonitor
 
             // 1. Add local machine NICs on this subnet
             Dictionary<string, string> localIpToMac = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            string prefix = GetSubnetPrefix(router);
+            NetworkRange range = ResolveRange(router);
 
             try
             {
@@ -76,7 +76,7 @@ namespace MSServerMonitor
                         if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
                         string ip = ua.Address.ToString();
                         localIpToMac[ip] = mac;
-                        if (string.IsNullOrEmpty(prefix) || ip.StartsWith(prefix + "."))
+                        if (range.Contains(ip))
                         {
                             LanDevice selfDev = new LanDevice();
                             selfDev.IpAddress = ip;
@@ -99,7 +99,7 @@ namespace MSServerMonitor
             catch { }
 
             // 2. Parallel ARP + Ping sweep across /24 using 128 bounded worker threads
-            if (!string.IsNullOrEmpty(prefix))
+            if (range.Count > 0)
             {
                 object sync = new object();
                 int nextHost = 0;
@@ -113,10 +113,10 @@ namespace MSServerMonitor
                         while (true)
                         {
                             int hostNum = Interlocked.Increment(ref nextHost);
-                            if (hostNum > 254) break;
+                            if (hostNum > range.Count) break;
                             try
                             {
-                                string targetIp = prefix + "." + hostNum;
+                                string targetIp = range.AddressAt(hostNum - 1);
                                 if (localIpToMac.ContainsKey(targetIp)) continue;
 
                                 string mac = ArpResolve(targetIp);
@@ -214,33 +214,45 @@ namespace MSServerMonitor
             return list;
         }
 
-        private static string GetSubnetPrefix(RouterProfile router)
+        public static NetworkRange ResolveRange(RouterProfile router)
         {
-            if (router != null && !string.IsNullOrEmpty(router.SubnetCidr))
+            string cidr = router == null ? "" : (router.SubnetCidr ?? "").Trim();
+            if (string.IsNullOrEmpty(cidr))
             {
-                string[] parts = router.SubnetCidr.Split('/')[0].Split('.');
-                if (parts.Length >= 3) return string.Format("{0}.{1}.{2}", parts[0], parts[1], parts[2]);
-            }
-            if (router != null && !string.IsNullOrEmpty(router.GatewayIp))
-            {
-                string[] parts = router.GatewayIp.Trim().Split('.');
-                if (parts.Length == 4) return string.Format("{0}.{1}.{2}", parts[0], parts[1], parts[2]);
-            }
-            foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (ni.OperationalStatus != OperationalStatus.Up) continue;
-                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
-                    ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
-                foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
+                IPAddress gateway;
+                string gw = router == null ? "" : router.GatewayIp;
+                if (!IPAddress.TryParse(gw, out gateway) || gateway.AddressFamily != AddressFamily.InterNetwork)
+                    throw new ArgumentException("Enter a valid IPv4 gateway or subnet CIDR.");
+                uint gatewayNumber = NetworkRange.ToNumber(gateway);
+                foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
                 {
-                    if (ua.Address.AddressFamily == AddressFamily.InterNetwork)
+                    if (nic.OperationalStatus != OperationalStatus.Up) continue;
+                    foreach (UnicastIPAddressInformation ua in nic.GetIPProperties().UnicastAddresses)
                     {
-                        string[] parts = ua.Address.ToString().Split('.');
-                        if (parts.Length == 4) return string.Format("{0}.{1}.{2}", parts[0], parts[1], parts[2]);
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork || ua.IPv4Mask == null) continue;
+                        uint mask = NetworkRange.ToNumber(ua.IPv4Mask);
+                        if ((NetworkRange.ToNumber(ua.Address) & mask) != (gatewayNumber & mask)) continue;
+                        int bits = 0;
+                        for (int i = 31; i >= 0 && (mask & (1U << i)) != 0; i--) bits++;
+                        cidr = gw + "/" + bits;
+                        break;
                     }
+                    if (cidr.Length > 0) break;
                 }
+                if (string.IsNullOrEmpty(cidr)) cidr = gw + "/24";
             }
-            return "";
+            NetworkRange range;
+            if (!NetworkRange.TryParse(cidr, out range)) throw new ArgumentException("Invalid IPv4 subnet CIDR.");
+            if (range.Count > 65536) throw new ArgumentException("Subnet exceeds the 65,536-address scan limit. Select a smaller CIDR.");
+            return range;
+        }
+
+        public static string RouterBaseUrl(RouterProfile router)
+        {
+            IPAddress ip;
+            if (router == null || !IPAddress.TryParse(router.GatewayIp, out ip) || ip.AddressFamily != AddressFamily.InterNetwork)
+                throw new ArgumentException("A valid IPv4 router address is required.");
+            return (router.AllowInsecureHttp ? "http://" : "https://") + ip;
         }
 
         private static string ArpResolve(string ip)
@@ -331,7 +343,7 @@ namespace MSServerMonitor
             {
                 string pass = ConfigManager.UnprotectSecret(router.EncryptedPassword);
                 string auth = Convert.ToBase64String(Encoding.ASCII.GetBytes((router.Username ?? "admin") + ":" + pass));
-                string baseUrl = "http://" + router.GatewayIp;
+                string baseUrl = RouterBaseUrl(router);
                 JavaScriptSerializer js = new JavaScriptSerializer();
 
                 // 1. DHCP Leases
@@ -392,7 +404,7 @@ namespace MSServerMonitor
                         }
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("Router.MergeMikroTikDevices", error); }
 
                 // 3. Simple Queues per-IP bytes (format "upload/download")
                 try
@@ -422,7 +434,7 @@ namespace MSServerMonitor
                         }
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("Router.MergeMikroTikDevices", error); }
 
                 // 4. Hotspot active users
                 try
@@ -450,9 +462,9 @@ namespace MSServerMonitor
                         }
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("Router.MergeMikroTikDevices", error); }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("Router.MergeMikroTikDevices", error); }
         }
 
         private static void MergeHuaweiOntDevices(RouterProfile router, Dictionary<string, LanDevice> devices)
@@ -462,7 +474,7 @@ namespace MSServerMonitor
                 CookieContainer cookies = HuaweiOntLogin(router);
                 if (cookies == null) return;
 
-                string baseUrl = "http://" + router.GatewayIp;
+                string baseUrl = RouterBaseUrl(router);
                 string devHtml = HttpGetCookies(baseUrl + "/html/bbsp/common/GetLanUserDevInfo.asp", cookies, null);
                 if (!string.IsNullOrEmpty(devHtml))
                 {
@@ -534,7 +546,7 @@ namespace MSServerMonitor
                         }
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("Router.MergeHuaweiOntDevices", error); }
 
                 // Check router MAC filter list for already-blocked MACs
                 try
@@ -558,9 +570,9 @@ namespace MSServerMonitor
                         }
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("Router.MergeHuaweiOntDevices", error); }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("Router.MergeHuaweiOntDevices", error); }
         }
 
         private static CookieContainer HuaweiOntLogin(RouterProfile router)
@@ -569,7 +581,7 @@ namespace MSServerMonitor
             string user = string.IsNullOrEmpty(router.Username) ? "telecomadmin" : router.Username;
             if (string.IsNullOrEmpty(pass)) return null;
 
-            string baseUrl = "http://" + router.GatewayIp;
+            string baseUrl = RouterBaseUrl(router);
             CookieContainer cookies = new CookieContainer();
             cookies.Add(new Uri(baseUrl), new Cookie("Cookie", "body:Language:english:id=-1"));
 
@@ -596,7 +608,7 @@ namespace MSServerMonitor
             {
                 string pass = ConfigManager.UnprotectSecret(router.EncryptedPassword);
                 string user = string.IsNullOrEmpty(router.Username) ? "root" : router.Username;
-                string baseUrl = "http://" + router.GatewayIp;
+                string baseUrl = RouterBaseUrl(router);
                 JavaScriptSerializer js = new JavaScriptSerializer();
 
                 string authBody = string.Format("{{\"id\":1,\"method\":\"login\",\"params\":[\"{0}\",\"{1}\"]}}", user, pass);
@@ -631,14 +643,14 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("Router.MergeOpenWrtDevices", error); }
         }
 
         private static void MergeHuaweiDevices(RouterProfile router, Dictionary<string, LanDevice> devices)
         {
             try
             {
-                string baseUrl = "http://" + router.GatewayIp;
+                string baseUrl = RouterBaseUrl(router);
                 CookieContainer cookies = new CookieContainer();
                 string sesXml = HttpGetCookies(baseUrl + "/api/webserver/SesTokInfo", cookies, null);
                 if (string.IsNullOrEmpty(sesXml)) return;
@@ -673,7 +685,7 @@ namespace MSServerMonitor
                     devices[ip] = dev;
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("Router.MergeHuaweiDevices", error); }
         }
 
         public static bool BlockDevice(RouterProfile router, LanDevice dev, MonitorConfig cfg, string configPath, out string message)
@@ -699,10 +711,10 @@ namespace MSServerMonitor
                     string pass = ConfigManager.UnprotectSecret(router.EncryptedPassword);
                     string auth = Convert.ToBase64String(Encoding.ASCII.GetBytes((router.Username ?? "admin") + ":" + pass));
                     string body = string.Format("{{\"chain\":\"forward\",\"src-mac-address\":\"{0}\",\"action\":\"drop\",\"comment\":\"MSMonitor-Block\"}}", dev.MacAddress);
-                    HttpPostWithAuth("http://" + router.GatewayIp + "/rest/ip/firewall/filter/add", auth, body);
+                    HttpPostWithAuth(RouterBaseUrl(router) + "/rest/ip/firewall/filter/add", auth, body);
                     routerBlocked = true;
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("Router.BlockDevice", error); }
             }
             else if (router != null && string.Equals(router.RouterType, "HuaweiONT", StringComparison.OrdinalIgnoreCase) &&
                 !string.IsNullOrEmpty(dev.MacAddress) && dev.MacAddress != "-")
@@ -712,7 +724,7 @@ namespace MSServerMonitor
                     CookieContainer cookies = HuaweiOntLogin(router);
                     if (cookies != null)
                     {
-                        string baseUrl = "http://" + router.GatewayIp;
+                        string baseUrl = RouterBaseUrl(router);
                         string mfHtml = HttpGetCookies(baseUrl + "/html/bbsp/macfilter/macfilter.asp", cookies, null);
                         Match mTok = Regex.Match(mfHtml ?? "", "id=\"onttoken\"[^>]*value=\"([^\"]+)\"", RegexOptions.IgnoreCase);
                         if (mTok.Success)
@@ -724,7 +736,7 @@ namespace MSServerMonitor
                         }
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("Router.BlockDevice", error); }
             }
 
             // Always apply Windows Defender Firewall host block so traffic to/from this server is blocked immediately
@@ -758,7 +770,7 @@ namespace MSServerMonitor
                     CookieContainer cookies = HuaweiOntLogin(router);
                     if (cookies != null)
                     {
-                        string baseUrl = "http://" + router.GatewayIp;
+                        string baseUrl = RouterBaseUrl(router);
                         string mfHtml = HttpGetCookies(baseUrl + "/html/bbsp/macfilter/macfilter.asp", cookies, null);
                         Match mTok = Regex.Match(mfHtml ?? "", "id=\"onttoken\"[^>]*value=\"([^\"]+)\"", RegexOptions.IgnoreCase);
                         if (mTok.Success)
@@ -769,7 +781,7 @@ namespace MSServerMonitor
                         }
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("Router.UnblockDevice", error); }
             }
 
             RunNetshFirewall(string.Format("advfirewall firewall delete rule name=\"MSMonitor-Block-{0}\"", dev.IpAddress));

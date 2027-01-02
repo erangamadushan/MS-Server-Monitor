@@ -53,6 +53,7 @@ namespace MSServerMonitor
             }
 
             string configPath = ConfigManager.GetConfigPath(portable);
+            DiagnosticLog.Initialize(Path.GetDirectoryName(configPath));
             MonitorConfig cfg = ConfigManager.Load(configPath);
             DataUsageTracker.Initialize(Path.GetDirectoryName(configPath));
 
@@ -61,7 +62,9 @@ namespace MSServerMonitor
                 if (!Console.IsOutputRedirected) AttachConsole(-1);
                 RouterManager.EnsureDefaultRouters(cfg, configPath);
                 RouterProfile rp = cfg.Routers.Count > 0 ? cfg.Routers[0] : new RouterProfile { Name = "Local LAN", GatewayIp = "" };
-                var devs = RouterManager.ScanRouterNetwork(rp, cfg);
+                System.Collections.Generic.List<LanDevice> devs;
+                try { devs = RouterManager.ScanRouterNetwork(rp, cfg); }
+                catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 2; }
                 Console.WriteLine(string.Format("LAN SCAN: {0} ({1}) -> {2} device(s)", rp.Name, rp.GatewayIp, devs.Count));
                 foreach (LanDevice d in devs)
                 {
@@ -146,8 +149,31 @@ namespace MSServerMonitor
             catch { return false; }
         }
 
+        private static bool IsRegisteredInstall()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MSServerMonitor"))
+                {
+                    string location = key == null ? "" : Convert.ToString(key.GetValue("InstallLocation", ""));
+                    if (string.IsNullOrEmpty(location)) return false;
+                    string registered = Path.GetFullPath(location).TrimEnd('\\');
+                    string current = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory).TrimEnd('\\');
+                    string root = Path.GetPathRoot(current).TrimEnd('\\');
+                    return !string.Equals(current, root, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(registered, current, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch (Exception ex) { DiagnosticLog.Record("Program.IsRegisteredInstall", ex); return false; }
+        }
+
         private static int RunUninstall(bool silent)
         {
+            if (!IsRegisteredInstall())
+            {
+                if (!silent) MessageBox.Show("Uninstall is available only for a registered installation. Remove portable files manually.", "Uninstall", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return 1;
+            }
             if (!IsAdministrator())
             {
                 try
@@ -235,17 +261,22 @@ namespace MSServerMonitor
                 try { if (Directory.Exists(dataDir)) Directory.Delete(dataDir, true); } catch { }
             }
 
-            // Self-delete install dir after exit
-            string appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+            // Delete only files installed by setup after this process exits.
+            string appDir = AppDomain.CurrentDomain.BaseDirectory;
             try
             {
-                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe",
-                    string.Format("/c ping 127.0.0.1 -n 3 >nul & rmdir /s /q \"{0}\"", appDir));
+                string literal = "'" + appDir.Replace("'", "''") + "'";
+                string script = "$ErrorActionPreference='SilentlyContinue'; Wait-Process -Id " + myPid +
+                    "; $dir=" + literal + "; Remove-Item -LiteralPath (Join-Path $dir 'MSServerMonitor.exe') -Force; " +
+                    "Remove-Item -LiteralPath (Join-Path $dir 'MSServerMonitor.ico') -Force; " +
+                    "try { [System.IO.Directory]::Delete($dir, $false) } catch {}";
+                string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+                ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + encoded);
                 psi.CreateNoWindow = true;
                 psi.UseShellExecute = false;
                 Process.Start(psi);
             }
-            catch { }
+            catch (Exception ex) { DiagnosticLog.Record("Program.UninstallCleanup", ex); }
 
             if (!silent)
             {

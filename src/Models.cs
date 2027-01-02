@@ -6,7 +6,7 @@ namespace MSServerMonitor
 {
     public static class AppInfo
     {
-        public const string Version = "2.9.4";
+        public const string Version = "2.9.5";
         public const string RepoSlug = "erangamadushan/MS-Server-Monitor";
     }
 
@@ -131,6 +131,7 @@ namespace MSServerMonitor
         public string RouterType { get; set; } // Universal, MikroTik, Huawei, WebPortal
         public string Username { get; set; }
         public string EncryptedPassword { get; set; }
+        public bool AllowInsecureHttp { get; set; }
         public string SubnetCidr { get; set; } // Optional e.g. 192.168.1.0/24
 
         public RouterProfile()
@@ -154,6 +155,7 @@ namespace MSServerMonitor
                 RouterType = this.RouterType,
                 Username = this.Username,
                 EncryptedPassword = this.EncryptedPassword,
+                AllowInsecureHttp = this.AllowInsecureHttp,
                 SubnetCidr = this.SubnetCidr
             };
         }
@@ -278,7 +280,7 @@ namespace MSServerMonitor
             for (int i = 0; i < json.Length; i++)
             {
                 char ch = json[i];
-                if (ch == '"' && (i == 0 || json[i - 1] != '\\'))
+                if (ch == '"' && !IsEscaped(json, i))
                 {
                     inQuotes = !inQuotes;
                     sb.Append(ch);
@@ -319,6 +321,13 @@ namespace MSServerMonitor
                 }
             }
             return sb.ToString();
+        }
+
+        private static bool IsEscaped(string text, int index)
+        {
+            int slashes = 0;
+            for (int i = index - 1; i >= 0 && text[i] == '\\'; i--) slashes++;
+            return (slashes % 2) != 0;
         }
 
         private static void AppendIndent(StringBuilder sb, int indent)

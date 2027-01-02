@@ -246,6 +246,11 @@ namespace MSServerMonitor
             }
         }
 
+        public static bool IsValidCertificate(System.Net.Security.SslPolicyErrors errors)
+        {
+            return errors == System.Net.Security.SslPolicyErrors.None;
+        }
+
         public static bool HttpCheck(string url, int timeoutMs, out int statusCode, out long elapsedMs,
             out DateTime? sslExpiry, out string error)
         {
@@ -258,7 +263,7 @@ namespace MSServerMonitor
             DateTime? capturedExpiry = null;
             try
             {
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             }
             catch
             {
@@ -285,7 +290,7 @@ namespace MSServerMonitor
                         {
                         }
                     }
-                    return true;
+                    return IsValidCertificate(sslErrors);
                 };
 
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())

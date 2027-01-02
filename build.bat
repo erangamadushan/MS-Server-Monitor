@@ -33,6 +33,7 @@ echo [2/4] Compiling MSServerMonitor.exe...
     /r:System.Management.dll ^
     /r:System.Security.dll ^
     /r:System.Web.Extensions.dll ^
+    "%ROOT%src\MonitorSupport.cs" ^
     "%ROOT%src\Models.cs" ^
     "%ROOT%src\IconHelper.cs" ^
     "%ROOT%src\ConfigManager.cs" ^
@@ -57,6 +58,9 @@ echo [3/4] Compiling MSServerMonitor-Setup.exe (embedded installer)...
     /resource:"%ROOT%assets\MSServerMonitor.ico",MSServerMonitor.ico ^
     /resource:"%ROOT%assets\ms-logo.png",ms-logo.png ^
     "%ROOT%installer\SetupForm.cs"
+if errorlevel 1 exit /b 1
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%tools\Write-Checksums.ps1" -Directory "%ROOT%dist"
 if errorlevel 1 exit /b 1
 
 echo [4/4] Done! Output in %ROOT%dist\:

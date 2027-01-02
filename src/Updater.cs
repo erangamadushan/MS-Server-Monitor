@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
@@ -19,6 +22,7 @@ namespace MSServerMonitor
         public string ReleaseUrl { get; set; }
         public string SetupDownloadUrl { get; set; }
         public string PortableDownloadUrl { get; set; }
+        public string ChecksumUrl { get; set; }
         public string Error { get; set; }
     }
 
@@ -31,7 +35,7 @@ namespace MSServerMonitor
             {
                 try
                 {
-                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
+                    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
                 }
                 catch { }
 
@@ -77,6 +81,8 @@ namespace MSServerMonitor
                             res.SetupDownloadUrl = dl;
                         else if (string.Equals(name, "MSServerMonitor.exe", StringComparison.OrdinalIgnoreCase))
                             res.PortableDownloadUrl = dl;
+                        else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                            res.ChecksumUrl = dl;
                     }
                 }
 
@@ -121,13 +127,11 @@ namespace MSServerMonitor
             }
 
             string dlUrl = portableMode ? rel.PortableDownloadUrl : rel.SetupDownloadUrl;
-            if (string.IsNullOrEmpty(dlUrl)) dlUrl = rel.SetupDownloadUrl ?? rel.PortableDownloadUrl;
-            if (string.IsNullOrEmpty(dlUrl))
+            string assetName = portableMode ? "MSServerMonitor.exe" : "MSServerMonitor-Setup.exe";
+            if (string.IsNullOrEmpty(dlUrl) || string.IsNullOrEmpty(rel.ChecksumUrl))
             {
-                MessageBox.Show(owner,
-                    string.Format("Update v{0} found, but no downloadable installer asset was attached.\nOpening release page.", rel.LatestVersion),
-                    "Update Available", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                if (!string.IsNullOrEmpty(rel.ReleaseUrl)) Process.Start(rel.ReleaseUrl);
+                MessageBox.Show(owner, "This release lacks the required update asset or SHA256SUMS.txt. Open the release page to review it manually.",
+                    "Update unavailable", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -141,7 +145,7 @@ namespace MSServerMonitor
 
             if (dr != DialogResult.Yes) return;
 
-            using (UpdateProgressDialog dlg = new UpdateProgressDialog(dlUrl, rel.LatestVersion, portableMode))
+            using (UpdateProgressDialog dlg = new UpdateProgressDialog(dlUrl, rel.ChecksumUrl, assetName, rel.LatestVersion, portableMode))
             {
                 dlg.ShowDialog(owner);
             }
@@ -155,6 +159,8 @@ namespace MSServerMonitor
         private string _url;
         private string _ver;
         private bool _portable;
+        private string _checksumUrl;
+        private string _assetName;
 
         protected override void OnHandleCreated(EventArgs e)
         {
@@ -163,9 +169,11 @@ namespace MSServerMonitor
             WindowChromeHelper.UpdateRoundedRegion(this, 14);
         }
 
-        public UpdateProgressDialog(string url, string version, bool portable)
+        public UpdateProgressDialog(string url, string checksumUrl, string assetName, string version, bool portable)
         {
             _url = url;
+            _checksumUrl = checksumUrl;
+            _assetName = assetName;
             _ver = version;
             _portable = portable;
 
@@ -196,68 +204,83 @@ namespace MSServerMonitor
             this.Shown += OnShownStart;
         }
 
+        public static string FindChecksum(string manifest, string assetName)
+        {
+            foreach (string line in (manifest ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                Match m = Regex.Match(line.Trim(), @"^([0-9a-fA-F]{64})\s+\*?(.+)$");
+                if (m.Success && string.Equals(m.Groups[2].Value.Trim(), assetName, StringComparison.Ordinal))
+                    return m.Groups[1].Value.ToUpperInvariant();
+            }
+            return "";
+        }
+
+        public static string Sha256(string path)
+        {
+            using (SHA256 hash = SHA256.Create())
+            using (FileStream stream = File.OpenRead(path))
+                return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", "");
+        }
+
         private void OnShownStart(object sender, EventArgs e)
         {
             Thread t = new Thread(delegate()
             {
+                string targetPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + "-" + _assetName);
                 try
                 {
-                    try
-                    {
-                        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls;
-                    }
-                    catch { }
-
-                    string fileName = _portable
-                        ? string.Format("MSServerMonitor-v{0}.exe", _ver)
-                        : string.Format("MSServerMonitor-Setup-v{0}.exe", _ver);
-                    string targetPath = Path.Combine(Path.GetTempPath(), fileName);
-
+                    Uri assetUri = new Uri(_url);
+                    Uri checksumUri = new Uri(_checksumUrl);
+                    if (assetUri.Scheme != Uri.UriSchemeHttps || checksumUri.Scheme != Uri.UriSchemeHttps ||
+                        !string.Equals(assetUri.Host, "github.com", StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(checksumUri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("Update assets must use GitHub HTTPS URLs.");
+                    ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+                    string manifest;
                     using (WebClient wc = new WebClient())
                     {
                         wc.Headers.Add("User-Agent", "MSServerMonitor/" + AppInfo.Version);
-                        wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs ev)
-                        {
-                            try
-                            {
-                                this.BeginInvoke((MethodInvoker)delegate
-                                {
-                                    _pb.Value = Math.Max(0, Math.Min(100, ev.ProgressPercentage));
-                                    _lbl.Text = string.Format("Downloading v{0}... {1}% ({2} KB)",
-                                        _ver, ev.ProgressPercentage, ev.BytesReceived / 1024);
-                                });
-                            }
-                            catch { }
-                        };
-                        wc.DownloadFileCompleted += delegate(object s, System.ComponentModel.AsyncCompletedEventArgs ev)
-                        {
-                            if (ev.Error != null)
-                            {
-                                this.BeginInvoke((MethodInvoker)delegate
-                                {
-                                    MessageBox.Show(this, "Download failed:\n" + ev.Error.Message, "Update Error",
-                                        MessageBoxButtons.OK, MessageBoxIcon.Error);
-                                    this.Close();
-                                });
-                                return;
-                            }
-
-                            this.BeginInvoke((MethodInvoker)delegate
-                            {
-                                LaunchDownloadedUpdate(targetPath);
-                            });
-                        };
-                        wc.DownloadFileAsync(new Uri(_url), targetPath);
+                        manifest = wc.DownloadString(checksumUri);
                     }
+                    string expected = FindChecksum(manifest, _assetName);
+                    if (string.IsNullOrEmpty(expected)) throw new InvalidOperationException("Missing SHA-256 checksum.");
+                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(assetUri);
+                    req.UserAgent = "MSServerMonitor/" + AppInfo.Version;
+                    req.Timeout = 30000;
+                    req.ReadWriteTimeout = 30000;
+                    using (HttpWebResponse response = (HttpWebResponse)req.GetResponse())
+                    using (Stream input = response.GetResponseStream())
+                    using (FileStream output = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        byte[] buffer = new byte[65536];
+                        int n;
+                        long received = 0;
+                        int lastPercent = -1;
+                        while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            output.Write(buffer, 0, n);
+                            received += n;
+                            int pct = response.ContentLength > 0 ? (int)Math.Min(100, received * 100 / response.ContentLength) : 0;
+                            if (pct != lastPercent)
+                            {
+                                lastPercent = pct;
+                                int progress = pct;
+                                this.BeginInvoke((MethodInvoker)delegate { _pb.Value = progress; _lbl.Text = "Downloading v" + _ver + "... " + progress + "%"; });
+                            }
+                        }
+                    }
+                    if (!string.Equals(Sha256(targetPath), expected, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("SHA-256 verification failed.");
+                    this.BeginInvoke((MethodInvoker)delegate { LaunchDownloadedUpdate(targetPath); });
                 }
                 catch (Exception ex)
                 {
-                    this.BeginInvoke((MethodInvoker)delegate
-                    {
-                        MessageBox.Show(this, "Update failed:\n" + ex.Message, "Update Error",
-                            MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    DiagnosticLog.Record("Updater.Download", ex);
+                    try { if (File.Exists(targetPath)) File.Delete(targetPath); } catch { }
+                    try { this.BeginInvoke((MethodInvoker)delegate {
+                        MessageBox.Show(this, "Update failed: " + ex.Message, "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                         this.Close();
-                    });
+                    }); } catch { }
                 }
             });
             t.IsBackground = true;

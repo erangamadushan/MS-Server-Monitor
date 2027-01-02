@@ -136,7 +136,7 @@ namespace MSServerMonitor
                     host.CpuUsage = string.Format("{0:F0}%", host.CpuPercent);
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.SampleFastTelemetry", error); }
 
             try
             {
@@ -150,7 +150,7 @@ namespace MSServerMonitor
                     host.RamUsage = string.Format("{0:F1}/{1:F1} GB ({2:F0}%)", usedGb, totalGb, host.RamPercent);
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.SampleFastTelemetry", error); }
 
             try
             {
@@ -160,13 +160,13 @@ namespace MSServerMonitor
                     host.DiskIoPercent = Math.Max(0, Math.Min(100, dio));
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.SampleFastTelemetry", error); }
 
             try
             {
                 DataUsageTracker.Sample(host);
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.SampleFastTelemetry", error); }
         }
 
         public static MonitorSnapshot CollectSnapshot(MonitorConfig cfg, string configPath)
@@ -272,7 +272,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.PopulateHostSummary", error); }
 
             try
             {
@@ -303,7 +303,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.PopulateHostSummary", error); }
 
             bool needSleep = !_countersInit;
             EnsurePerfCounters();
@@ -327,7 +327,7 @@ namespace MSServerMonitor
                 }
                 host.LocalIps = ips.Count > 0 ? string.Join(", ", ips.ToArray()) : "-";
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.PopulateHostSummary", error); }
         }
 
         private static void DiscoverWindowsLicense(MonitorSnapshot snap, MonitorConfig cfg)
@@ -396,7 +396,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverWindowsLicense", error); }
         }
 
         private static void DiscoverRdsGrace(MonitorSnapshot snap, Dictionary<string, ServiceController> serviceMap)
@@ -440,7 +440,7 @@ namespace MSServerMonitor
                         }
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverRdsGrace", error); }
 
                 if (calCount > 0)
                 {
@@ -460,7 +460,7 @@ namespace MSServerMonitor
                 }
                 snap.Tracked.Add(tr);
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverRdsGrace", error); }
         }
 
         private static void DiscoverLocalCertificates(MonitorSnapshot snap, MonitorConfig cfg)
@@ -502,7 +502,7 @@ namespace MSServerMonitor
                     store.Close();
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverLocalCertificates", error); }
         }
 
         private static void DiscoverWinAcme(MonitorSnapshot snap, MonitorConfig cfg)
@@ -540,7 +540,7 @@ namespace MSServerMonitor
                     snap.Tracked.Add(tr);
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverWinAcme", error); }
         }
 
         private static void DiscoverTsPlus(MonitorSnapshot snap, Dictionary<string, ServiceController> serviceMap, HashSet<int> listeningPorts)
@@ -583,7 +583,7 @@ namespace MSServerMonitor
                             mUsr.Success ? mUsr.Groups[1].Value.Trim() : "?");
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverTsPlus", error); }
             }
 
             string ed, dd;
@@ -639,7 +639,7 @@ namespace MSServerMonitor
                     if (txt.IndexOf("Unlimited", StringComparison.OrdinalIgnoreCase) >= 0)
                         notes = "Offline Perpetual (Unlimited users)";
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverTsPrint", error); }
             }
 
             TrackedResult tr = new TrackedResult();
@@ -772,7 +772,7 @@ namespace MSServerMonitor
                     snap.Tracked.Add(trPx);
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverFrpcTunnels", error); }
         }
 
         private static void DiscoverNoIp(MonitorSnapshot snap, MonitorConfig cfg, string configPath, Dictionary<string, ServiceController> serviceMap)
@@ -815,7 +815,7 @@ namespace MSServerMonitor
                         }
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverNoIp", error); }
             }
 
             if (hosts.Count == 0)
@@ -866,7 +866,7 @@ namespace MSServerMonitor
             }
             if (added && !string.IsNullOrEmpty(configPath))
             {
-                try { ConfigManager.Save(configPath, cfg); } catch { }
+                try { ConfigManager.Save(configPath, cfg); } catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverNoIp", error); }
             }
         }
 
@@ -886,7 +886,7 @@ namespace MSServerMonitor
                     string xml = File.ReadAllText(taskXmlPath);
                     taskEnabled = xml.IndexOf("<Enabled>false</Enabled>", StringComparison.OrdinalIgnoreCase) < 0;
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverWindowsBackup", error); }
             }
 
             if (!taskExists) return; // Windows Server Backup installed as feature, no scheduled backup configured
@@ -1056,14 +1056,14 @@ namespace MSServerMonitor
                         Dictionary<string, object> ad = ao as Dictionary<string, object>;
                         if (ad == null || !ad.ContainsKey("hostname")) continue;
                         string ah = Convert.ToString(ad["hostname"]);
-                        if (ah.StartsWith(host, StringComparison.OrdinalIgnoreCase) || ah.StartsWith("SVG-SERVER", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(ah.Split('.')[0], host, StringComparison.OrdinalIgnoreCase))
                         {
                             machineOnline = ad.ContainsKey("online") && Convert.ToBoolean(ad["online"]);
                             Dictionary<string, object> cv = ad.ContainsKey("core_version") ? ad["core_version"] as Dictionary<string, object> : null;
                             Dictionary<string, object> cur = cv != null && cv.ContainsKey("current") ? cv["current"] as Dictionary<string, object> : null;
                             if (cur != null && cur.ContainsKey("release_id"))
                                 machineVer = Convert.ToString(cur["release_id"]);
-                            if (ah.StartsWith(host, StringComparison.OrdinalIgnoreCase)) break;
+                            break;
                         }
                     }
                 }
@@ -1111,7 +1111,10 @@ namespace MSServerMonitor
 
         private static string AcronisHttpRequest(string method, string url, string authHeader, string body, string contentType)
         {
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            Uri endpoint = new Uri(url);
+            if (endpoint.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(endpoint.UserInfo))
+                throw new InvalidOperationException("Acronis API requires an HTTPS URL without embedded credentials.");
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(endpoint);
             req.Method = method;
             req.Timeout = 8000;
             req.ReadWriteTimeout = 8000;
@@ -1159,7 +1162,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverDisksAndSmartInfra", error); }
 
             if (smartWarnings.Count > 0)
             {
@@ -1204,7 +1207,7 @@ namespace MSServerMonitor
                     Details = string.Join(" | ", diskParts.ToArray())
                 });
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverDisksAndSmartInfra", error); }
         }
 
         private static void DiscoverSqlServersInfra(MonitorSnapshot snap, Dictionary<string, ServiceController> serviceMap, HashSet<int> listeningPorts)
@@ -1277,7 +1280,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.GetSqlTcpPort", error); }
             return 0;
         }
 
@@ -1296,7 +1299,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverRdpAndSessionsInfra", error); }
 
             List<string> rdpSvcs = new List<string>();
             StatusLevel st = StatusLevel.OK;
@@ -1377,7 +1380,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.GetActiveRdpUsers", error); }
             finally
             {
                 if (ppSessionInfo != IntPtr.Zero) WTSFreeMemory(ppSessionInfo);
@@ -1436,7 +1439,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.IsServiceAutoStart", error); }
             return false;
         }
 
@@ -1485,7 +1488,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverDefenderInfra", error); }
 
             snap.Infra.Add(new InfraResult
             {
@@ -1540,7 +1543,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverNetworkAndWanInfra", error); }
 
             // Check Internet TCP/53 reachability (take best of 2 fast endpoints to avoid cold-socket spikes)
             long bestMs = long.MaxValue;
@@ -1574,7 +1577,7 @@ namespace MSServerMonitor
                         wanNote += " | Active WAN: " + host.ActiveWan;
                     }
                 }
-                catch { }
+                catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverNetworkAndWanInfra", error); }
             }
 
             snap.Infra.Add(new InfraResult
@@ -1636,7 +1639,7 @@ namespace MSServerMonitor
                     }
                 }
             }
-            catch { }
+            catch (Exception error) { DiagnosticLog.Record("AutoDiscovery.DiscoverAutoStartServicesWatchInfra", error); }
 
             snap.Infra.Add(new InfraResult
             {

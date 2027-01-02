@@ -608,6 +608,7 @@ namespace MSServerMonitor
         private TextBox _txtSubnet;
         private TextBox _txtUser;
         private TextBox _txtPass;
+        private CheckBox _chkInsecure;
 
         protected override void OnHandleCreated(EventArgs e)
         {
@@ -676,6 +677,12 @@ namespace MSServerMonitor
             _txtUser = AddRow(body, "API Username:", src.Username, false, padX, inputX, inputW, ref y);
             _txtPass = AddRow(body, "API Password:", ConfigManager.UnprotectSecret(src.EncryptedPassword), true, padX, inputX, inputW, ref y);
 
+            _chkInsecure = new CheckBox { Text = "Allow unencrypted HTTP for legacy router APIs", UseMnemonic = false,
+                AutoSize = true, Checked = src.AllowInsecureHttp, ForeColor = Theme.Amber };
+            _chkInsecure.Location = new Point(padX, y);
+            body.Controls.Add(_chkInsecure);
+            y += Ui.S(30);
+
             Label hint = new Label();
             hint.UseMnemonic = false;
             hint.Text = "MikroTik/OpenWrt pull per-user GB; HuaweiONT (HG8145V5) pulls ports & MAC block.";
@@ -725,6 +732,21 @@ namespace MSServerMonitor
             Result.GatewayIp = _txtGateway.Text.Trim();
             Result.PortalUrl = string.IsNullOrWhiteSpace(_txtPortal.Text) ? ("http://" + Result.GatewayIp) : _txtPortal.Text.Trim();
             Result.RouterType = _cmbType.Text;
+            System.Net.IPAddress gateway;
+            if (!System.Net.IPAddress.TryParse(_txtGateway.Text.Trim(), out gateway) ||
+                gateway.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+            {
+                MessageBox.Show("Enter a valid IPv4 gateway.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            NetworkRange range;
+            if (!string.IsNullOrWhiteSpace(_txtSubnet.Text) &&
+                (!NetworkRange.TryParse(_txtSubnet.Text.Trim(), out range) || range.Count > 65536))
+            {
+                MessageBox.Show("Enter a valid IPv4 CIDR with at most 65,536 addresses.", "Validation", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            Result.AllowInsecureHttp = _chkInsecure.Checked;
             Result.SubnetCidr = _txtSubnet.Text.Trim();
             Result.Username = _txtUser.Text.Trim();
             Result.EncryptedPassword = string.IsNullOrEmpty(_txtPass.Text) ? "" : ConfigManager.ProtectSecret(_txtPass.Text);

@@ -75,8 +75,12 @@ namespace MSServerMonitor
                         return loaded;
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
+                    DiagnosticLog.Record("Config.Load", ex);
+                    // Preserve an unreadable configuration before creating defaults.
+                    try { File.Copy(configPath, configPath + ".invalid-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"), false); }
+                    catch (Exception backupError) { DiagnosticLog.Record("Config.Backup", backupError); return cfg; }
                 }
             }
 
@@ -98,11 +102,16 @@ namespace MSServerMonitor
                 js.MaxJsonLength = int.MaxValue;
                 string raw = js.Serialize(cfg);
                 string pretty = JsonPrettyHelper.FormatJson(raw);
-                File.WriteAllText(configPath, pretty);
+                string temp = configPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
+                {
+                    File.WriteAllText(temp, pretty);
+                    if (File.Exists(configPath)) File.Replace(temp, configPath, null);
+                    else File.Move(temp, configPath);
+                }
+                finally { if (File.Exists(temp)) File.Delete(temp); }
             }
-            catch
-            {
-            }
+            catch (Exception ex) { DiagnosticLog.Record("Config.Save", ex); }
         }
 
         private static void TryImportLegacyConfig(MonitorConfig cfg)

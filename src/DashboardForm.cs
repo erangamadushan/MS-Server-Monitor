@@ -1232,7 +1232,21 @@ namespace MSServerMonitor
 
             Thread t = new Thread(delegate()
             {
-                List<LanDevice> devs = RouterManager.ScanRouterNetwork(router, _cfg);
+                List<LanDevice> devs;
+                try { devs = RouterManager.ScanRouterNetwork(router, _cfg); }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.Record("Dashboard.LanScan", ex);
+                    if (this.IsHandleCreated && !this.IsDisposed)
+                    {
+                        try { this.BeginInvoke((MethodInvoker)delegate {
+                            _isScanningLan = false;
+                            _btnScanLan.Enabled = true;
+                            _lblRouterStatus.Text = ex is ArgumentException ? ex.Message : "LAN scan failed. See diagnostics.log.";
+                        }); } catch { }
+                    }
+                    return;
+                }
                 if (this.IsHandleCreated && !this.IsDisposed)
                 {
                     try
@@ -1304,7 +1318,6 @@ namespace MSServerMonitor
                     _cfg.Routers.Add(dlg.Result);
                     ConfigManager.Save(_configPath, _cfg);
                     RefreshRouterCombo();
-            _cmbRouters.SelectedIndexChanged += delegate { if (_activePage == "Router") TriggerLanScanAsync(); };
                     _cmbRouters.SelectedIndex = _cfg.Routers.Count - 1;
                     TriggerLanScanAsync();
                 }
@@ -1322,7 +1335,6 @@ namespace MSServerMonitor
                     _cfg.Routers[_cmbRouters.SelectedIndex] = dlg.Result;
                     ConfigManager.Save(_configPath, _cfg);
                     RefreshRouterCombo();
-            _cmbRouters.SelectedIndexChanged += delegate { if (_activePage == "Router") TriggerLanScanAsync(); };
                     TriggerLanScanAsync();
                 }
             }
@@ -1338,7 +1350,6 @@ namespace MSServerMonitor
                 _cfg.Routers.RemoveAt(_cmbRouters.SelectedIndex);
                 ConfigManager.Save(_configPath, _cfg);
                 RefreshRouterCombo();
-            _cmbRouters.SelectedIndexChanged += delegate { if (_activePage == "Router") TriggerLanScanAsync(); };
                 _lanDevices.Clear();
                 RenderRouterGrid();
             }
@@ -1855,7 +1866,21 @@ namespace MSServerMonitor
 
             Thread t = new Thread(delegate()
             {
-                MonitorSnapshot snap = AutoDiscovery.CollectSnapshot(_cfg, _configPath);
+                MonitorSnapshot snap;
+                try { snap = AutoDiscovery.CollectSnapshot(_cfg, _configPath); }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.Record("Dashboard.Refresh", ex);
+                    if (this.IsHandleCreated && !this.IsDisposed)
+                    {
+                        try { this.BeginInvoke((MethodInvoker)delegate {
+                            _isRefreshing = false;
+                            _countdown = _cfg.RefreshIntervalSeconds;
+                            AddLog(StatusLevel.WARN, "System", "Health refresh failed. See diagnostics.log.");
+                        }); } catch { }
+                    }
+                    return;
+                }
                 if (this.IsHandleCreated && !this.IsDisposed)
                 {
                     try { this.BeginInvoke((MethodInvoker)delegate { ApplySnapshot(snap); }); } catch { }
