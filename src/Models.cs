@@ -81,6 +81,10 @@ namespace MSServerMonitor
         public int CertWarnDays { get; set; }
         public int CertCritDays { get; set; }
         public double MonthlyDataCapGb { get; set; }
+        public string AcronisDcUrl { get; set; }
+        public string AcronisClientId { get; set; }
+        public string AcronisEncryptedSecret { get; set; }
+        public double AcronisQuotaGb { get; set; }
         public List<string> IgnoredAutoServices { get; set; }
         public List<ServiceEntry> Services { get; set; }
         public List<RouterProfile> Routers { get; set; }
@@ -98,6 +102,10 @@ namespace MSServerMonitor
             DiskCritPercentFree = 8;
             CertWarnDays = 14;
             CertCritDays = 5;
+            AcronisDcUrl = "https://in01-cloud.acronis.com";
+            AcronisClientId = "";
+            AcronisEncryptedSecret = "";
+            AcronisQuotaGb = 120;
             IgnoredAutoServices = new List<string>
             {
                 "sppsvc", "MapsBroker", "gpsvc", "WbioSrvc", "CDPSvc", "CDPUserSvc",

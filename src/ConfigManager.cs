@@ -63,6 +63,10 @@ namespace MSServerMonitor
                         if (loaded.DiskCritPercentFree <= 0) loaded.DiskCritPercentFree = 8;
                         if (loaded.CertWarnDays <= 0) loaded.CertWarnDays = 14;
                         if (loaded.CertCritDays <= 0) loaded.CertCritDays = 5;
+                        if (string.IsNullOrEmpty(loaded.AcronisDcUrl)) loaded.AcronisDcUrl = "https://in01-cloud.acronis.com";
+                        if (loaded.AcronisClientId == null) loaded.AcronisClientId = "";
+                        if (loaded.AcronisEncryptedSecret == null) loaded.AcronisEncryptedSecret = "";
+                        if (loaded.AcronisQuotaGb <= 0) loaded.AcronisQuotaGb = 120;
                         if (loaded.IgnoredAutoServices == null) loaded.IgnoredAutoServices = cfg.IgnoredAutoServices;
                         if (loaded.Services == null) loaded.Services = new List<ServiceEntry>();
                         if (loaded.Routers == null) loaded.Routers = new List<RouterProfile>();

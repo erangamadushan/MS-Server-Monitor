@@ -282,6 +282,10 @@ namespace MSServerMonitor
         private NumericUpDown _numDiskCrit;
         private NumericUpDown _numCertWarn;
         private NumericUpDown _numDataCapGb;
+        private TextBox _txtAcronisDcUrl;
+        private TextBox _txtAcronisClientId;
+        private TextBox _txtAcronisSecret;
+        private NumericUpDown _numAcronisQuotaGb;
         private CheckBox _chkTrayNotify;
         private CheckBox _chkMinClose;
         private CheckBox _chkAutostart;
@@ -335,6 +339,21 @@ namespace MSServerMonitor
             _numCertWarn = AddNum(body, "Cert Warn Days:", cfg.CertWarnDays, 1, 90, padX, ref y);
             _numDataCapGb = AddNum(body, "Monthly Data Cap (GB, 0=Off):", (int)Math.Round(cfg.MonthlyDataCapGb), 0, 100000, padX, ref y);
 
+            Label lblAcr = new Label();
+            lblAcr.UseMnemonic = false;
+            lblAcr.Text = "Acronis Cyber Protect Cloud API:";
+            lblAcr.Font = Ui.Semi(9f);
+            lblAcr.ForeColor = Theme.Accent;
+            lblAcr.AutoSize = true;
+            lblAcr.Location = new Point(padX, y + Ui.S(4));
+            body.Controls.Add(lblAcr);
+            y += Ui.S(26);
+
+            _txtAcronisDcUrl = AddText(body, "Acronis DC URL:", string.IsNullOrEmpty(cfg.AcronisDcUrl) ? "https://in01-cloud.acronis.com" : cfg.AcronisDcUrl, false, padX, ref y);
+            _txtAcronisClientId = AddText(body, "Acronis Client ID:", cfg.AcronisClientId ?? "", false, padX, ref y);
+            _txtAcronisSecret = AddText(body, "Acronis Client Secret:", ConfigManager.UnprotectSecret(cfg.AcronisEncryptedSecret), true, padX, ref y);
+            _numAcronisQuotaGb = AddNum(body, "Acronis Quota (GB):", (int)Math.Round(cfg.AcronisQuotaGb > 0 ? cfg.AcronisQuotaGb : 120), 1, 1000000, padX, ref y);
+
             _chkTrayNotify = AddCheck(body, "Show Tray Balloon Alerts on WARN/CRIT", cfg.EnableTrayNotifications, padX, ref y);
             _chkMinClose = AddCheck(body, "Minimize to System Tray on Close (X)", cfg.MinimizeToTrayOnClose, padX, ref y);
             _chkAutostart = AddCheck(body, "Start Automatically at Windows Logon", IsAutostartEnabled(), padX, ref y);
@@ -382,6 +401,12 @@ namespace MSServerMonitor
             _cfg.DiskCritPercentFree = (int)_numDiskCrit.Value;
             _cfg.CertWarnDays = (int)_numCertWarn.Value;
             _cfg.MonthlyDataCapGb = (double)_numDataCapGb.Value;
+            _cfg.AcronisDcUrl = (_txtAcronisDcUrl.Text ?? "").Trim().TrimEnd('/');
+            if (string.IsNullOrEmpty(_cfg.AcronisDcUrl)) _cfg.AcronisDcUrl = "https://in01-cloud.acronis.com";
+            _cfg.AcronisClientId = (_txtAcronisClientId.Text ?? "").Trim();
+            string acrSec = (_txtAcronisSecret.Text ?? "").Trim();
+            _cfg.AcronisEncryptedSecret = string.IsNullOrEmpty(acrSec) ? "" : ConfigManager.ProtectSecret(acrSec);
+            _cfg.AcronisQuotaGb = (double)_numAcronisQuotaGb.Value;
             _cfg.EnableTrayNotifications = _chkTrayNotify.Checked;
             _cfg.MinimizeToTrayOnClose = _chkMinClose.Checked;
 
@@ -472,6 +497,26 @@ namespace MSServerMonitor
             parent.Controls.Add(n);
             y += Ui.S(33);
             return n;
+        }
+
+        private TextBox AddText(Panel parent, string label, string val, bool isPassword, int padX, ref int y)
+        {
+            Label l = new Label();
+            l.UseMnemonic = false;
+            l.Text = label;
+            l.SetBounds(padX, y + Ui.S(2), Ui.S(165), Ui.S(22));
+            l.ForeColor = Theme.TextMuted;
+            parent.Controls.Add(l);
+
+            TextBox tb = new TextBox();
+            tb.SetBounds(padX + Ui.S(172), y - Ui.S(2), this.Width - padX * 2 - Ui.S(182), Ui.S(24));
+            tb.BackColor = Theme.CardAlt;
+            tb.ForeColor = Theme.TextPrimary;
+            tb.Text = val ?? "";
+            if (isPassword) tb.UseSystemPasswordChar = true;
+            parent.Controls.Add(tb);
+            y += Ui.S(30);
+            return tb;
         }
 
         private CheckBox AddCheck(Panel parent, string text, bool checkedVal, int padX, ref int y)

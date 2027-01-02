@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Eventing.Reader;
@@ -190,6 +190,7 @@ namespace MSServerMonitor
             DiscoverFrpcTunnels(snap, cfg, serviceMap, listeningPorts);
             DiscoverNoIp(snap, cfg, configPath, serviceMap);
             DiscoverWindowsBackup(snap, serviceMap);
+            DiscoverAcronisCloud(snap, cfg);
 
             // 3. Custom User-Configured Services
             foreach (ServiceEntry entry in cfg.Services)
@@ -968,6 +969,165 @@ namespace MSServerMonitor
             }
 
             snap.Tracked.Add(tr);
+        }
+
+        private static void DiscoverAcronisCloud(MonitorSnapshot snap, MonitorConfig cfg)
+        {
+            string cid = (cfg.AcronisClientId ?? "").Trim();
+            string sec = ConfigManager.UnprotectSecret(cfg.AcronisEncryptedSecret);
+            if (string.IsNullOrEmpty(cid) && string.IsNullOrEmpty(sec)) return;
+
+            string dc = string.IsNullOrEmpty(cfg.AcronisDcUrl) ? "https://in01-cloud.acronis.com" : cfg.AcronisDcUrl.Trim().TrimEnd('/');
+            double quotaGb = cfg.AcronisQuotaGb > 0 ? cfg.AcronisQuotaGb : 120.0;
+
+            TrackedResult tr = new TrackedResult();
+            tr.Id = "auto-acronis";
+            tr.Category = "Backup";
+            tr.Name = "Acronis Cloud Backup";
+            tr.TargetDisplay = dc.Replace("https://", "").Replace("http://", "");
+            tr.IsEditable = false;
+
+            if (string.IsNullOrEmpty(cid) || string.IsNullOrEmpty(sec))
+            {
+                tr.Status = StatusLevel.WARN;
+                tr.ProbeStatus = "Incomplete API Credentials";
+                tr.ExpiryDisplay = "-";
+                tr.DaysLeftDisplay = "-";
+                tr.Notes = "Set both Acronis Client ID and Client Secret in Settings";
+                snap.Tracked.Add(tr);
+                return;
+            }
+
+            try
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                JavaScriptSerializer js = new JavaScriptSerializer();
+                js.MaxJsonLength = int.MaxValue;
+
+                string authPair = Convert.ToBase64String(Encoding.ASCII.GetBytes(cid + ":" + sec));
+                string tokenJson = AcronisHttpRequest("POST", dc + "/api/2/idp/token", "Basic " + authPair,
+                    "grant_type=client_credentials", "application/x-www-form-urlencoded");
+                Dictionary<string, object> tokenObj = js.DeserializeObject(tokenJson) as Dictionary<string, object>;
+                string accessToken = tokenObj != null && tokenObj.ContainsKey("access_token") ? Convert.ToString(tokenObj["access_token"]) : "";
+                if (string.IsNullOrEmpty(accessToken)) throw new Exception("Empty access token");
+
+                string bearer = "Bearer " + accessToken;
+                string clientJson = AcronisHttpRequest("GET", dc + "/api/2/clients/" + Uri.EscapeDataString(cid), bearer, null, null);
+                Dictionary<string, object> clientObj = js.DeserializeObject(clientJson) as Dictionary<string, object>;
+                string tenantId = clientObj != null && clientObj.ContainsKey("tenant_id") ? Convert.ToString(clientObj["tenant_id"]) : "";
+                if (string.IsNullOrEmpty(tenantId)) throw new Exception("Missing tenant_id");
+
+                string usagesJson = AcronisHttpRequest("GET", dc + "/api/2/tenants/" + Uri.EscapeDataString(tenantId) + "/usages", bearer, null, null);
+                Dictionary<string, object> usagesObj = js.DeserializeObject(usagesJson) as Dictionary<string, object>;
+                double totalBytes = 0;
+                double immutBytes = 0;
+                object[] usageItems = usagesObj != null && usagesObj.ContainsKey("items") ? usagesObj["items"] as object[] : null;
+                if (usageItems != null)
+                {
+                    foreach (object uo in usageItems)
+                    {
+                        Dictionary<string, object> ud = uo as Dictionary<string, object>;
+                        if (ud == null || !ud.ContainsKey("usage_name")) continue;
+                        string uname = Convert.ToString(ud["usage_name"]);
+                        double uval = ud.ContainsKey("value") && ud["value"] != null ? Convert.ToDouble(ud["value"]) : 0;
+                        if (uname == "storage_total") totalBytes = uval;
+                        else if (uname == "immutable_storage") immutBytes = uval;
+                    }
+                }
+
+                double totalGb = totalBytes / (1024.0 * 1024.0 * 1024.0);
+                double immutGb = immutBytes / (1024.0 * 1024.0 * 1024.0);
+
+                string alertsJson = AcronisHttpRequest("GET", dc + "/api/alert_manager/v1/alerts?limit=20", bearer, null, null);
+                Dictionary<string, object> alertsObj = js.DeserializeObject(alertsJson) as Dictionary<string, object>;
+                object[] alertItems = alertsObj != null && alertsObj.ContainsKey("items") ? alertsObj["items"] as object[] : null;
+                int alertCount = alertItems != null ? alertItems.Length : 0;
+
+                string agentsJson = AcronisHttpRequest("GET", dc + "/api/agent_manager/v2/agents", bearer, null, null);
+                Dictionary<string, object> agentsObj = js.DeserializeObject(agentsJson) as Dictionary<string, object>;
+                object[] agentItems = agentsObj != null && agentsObj.ContainsKey("items") ? agentsObj["items"] as object[] : null;
+                bool? machineOnline = null;
+                string machineVer = "";
+                if (agentItems != null)
+                {
+                    string host = Environment.MachineName;
+                    foreach (object ao in agentItems)
+                    {
+                        Dictionary<string, object> ad = ao as Dictionary<string, object>;
+                        if (ad == null || !ad.ContainsKey("hostname")) continue;
+                        string ah = Convert.ToString(ad["hostname"]);
+                        if (ah.StartsWith(host, StringComparison.OrdinalIgnoreCase) || ah.StartsWith("SVG-SERVER", StringComparison.OrdinalIgnoreCase))
+                        {
+                            machineOnline = ad.ContainsKey("online") && Convert.ToBoolean(ad["online"]);
+                            Dictionary<string, object> cv = ad.ContainsKey("core_version") ? ad["core_version"] as Dictionary<string, object> : null;
+                            Dictionary<string, object> cur = cv != null && cv.ContainsKey("current") ? cv["current"] as Dictionary<string, object> : null;
+                            if (cur != null && cur.ContainsKey("release_id"))
+                                machineVer = Convert.ToString(cur["release_id"]);
+                            if (ah.StartsWith(host, StringComparison.OrdinalIgnoreCase)) break;
+                        }
+                    }
+                }
+
+                tr.ExpiryDisplay = string.Format("{0:F1}/{1:F0} GB", totalGb, quotaGb);
+                tr.DaysLeftDisplay = immutGb > 0.05 ? string.Format("{0:F1}G Immut", immutGb) : (alertCount > 0 ? string.Format("{0} alerts", alertCount) : "OK");
+
+                string agentNote = machineOnline.HasValue
+                    ? string.Format("Agent: {0}{1}", machineOnline.Value ? "ONLINE" : "OFFLINE", string.IsNullOrEmpty(machineVer) ? "" : " (" + machineVer + ")")
+                    : "Agent: n/a";
+                tr.Notes = string.Format("Immut: {0:F1} GB | Alerts: {1} | {2}", immutGb, alertCount, agentNote);
+
+                if (totalGb >= quotaGb || alertCount > 0 || (machineOnline.HasValue && !machineOnline.Value))
+                {
+                    tr.Status = StatusLevel.CRIT;
+                    if (totalGb >= quotaGb)
+                        tr.ProbeStatus = string.Format("OVER QUOTA ({0:F1}/{1:F0} GB)", totalGb, quotaGb);
+                    else if (machineOnline.HasValue && !machineOnline.Value)
+                        tr.ProbeStatus = "Agent OFFLINE";
+                    else
+                        tr.ProbeStatus = string.Format("{0} Active Alert(s)", alertCount);
+                }
+                else if (totalGb >= quotaGb * 0.85 || immutGb > 0.05)
+                {
+                    tr.Status = StatusLevel.WARN;
+                    tr.ProbeStatus = string.Format("OK ({0:F1}/{1:F0} GB)", totalGb, quotaGb);
+                }
+                else
+                {
+                    tr.Status = StatusLevel.OK;
+                    tr.ProbeStatus = string.Format("OK ({0:F1}/{1:F0} GB)", totalGb, quotaGb);
+                }
+            }
+            catch (Exception ex)
+            {
+                tr.Status = StatusLevel.WARN;
+                tr.ProbeStatus = "API Error";
+                tr.ExpiryDisplay = "-";
+                tr.DaysLeftDisplay = "-";
+                tr.Notes = ex.Message;
+            }
+
+            snap.Tracked.Add(tr);
+        }
+
+        private static string AcronisHttpRequest(string method, string url, string authHeader, string body, string contentType)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = method;
+            req.Timeout = 8000;
+            req.ReadWriteTimeout = 8000;
+            req.Headers["Authorization"] = authHeader;
+            if (!string.IsNullOrEmpty(body))
+            {
+                req.ContentType = contentType ?? "application/json";
+                byte[] bytes = Encoding.UTF8.GetBytes(body);
+                req.ContentLength = bytes.Length;
+                using (Stream s = req.GetRequestStream()) s.Write(bytes, 0, bytes.Length);
+            }
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            {
+                return sr.ReadToEnd();
+            }
         }
 
         private static void DiscoverSystemResourcesInfra(MonitorSnapshot snap)
